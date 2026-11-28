@@ -19,6 +19,7 @@ import (
 
 	"zenith/pkg/collector"
 	"zenith/pkg/config"
+	"zenith/pkg/dataapi"
 	"zenith/pkg/db"
 	"zenith/pkg/claude"
 	"zenith/pkg/gemini"
@@ -193,6 +194,8 @@ func main() {
 	http.HandleFunc("/feedback", func(w http.ResponseWriter, r *http.Request) {
 		handleFeedback(w, r, rlDB)
 	})
+	http.HandleFunc("/health", handleHealth)
+	dataapi.Register(http.DefaultServeMux, database)
 
 	// Handle Graceful Shutdown
 	sigChan := make(chan os.Signal, 1)
@@ -486,6 +489,13 @@ func handleRecommend(w http.ResponseWriter, r *http.Request, database *db.Victor
 	id, _ := rlDB.LogExperience("recommend", "Generate system recommendations", "", "Success")
 	log.Println("Recommendations generated successfully.")
 	respondJSON(w, QueryResponse{InteractionID: id, Answer: recommendations})
+}
+
+// handleHealth is a cheap liveness check (no LLM or database calls), used by
+// clients such as the Claude Code skill to confirm the server is running.
+func handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Write([]byte(`{"status": "ok"}`))
 }
 
 // FeedbackRequest defines the payload for submitting RL feedback.

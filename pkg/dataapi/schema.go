@@ -1,0 +1,61 @@
+package dataapi
+
+// MetricInfo describes one metric Zenith writes to VictoriaMetrics.
+type MetricInfo struct {
+	Name        string   `json:"name"`
+	Labels      []string `json:"labels,omitempty"`
+	Unit        string   `json:"unit"`
+	Platforms   []string `json:"platforms"`
+	Cadence     string   `json:"cadence"`
+	Description string   `json:"description"`
+}
+
+// LogField describes one field of the log entries Zenith writes to VictoriaLogs.
+type LogField struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// SchemaInfo is returned by /data/schema.
+type SchemaInfo struct {
+	Metrics   []MetricInfo `json:"metrics"`
+	LogFields []LogField   `json:"log_fields"`
+	Notes     []string     `json:"notes"`
+}
+
+// Schema documents what the collectors in pkg/collector write. Keep it in
+// sync when metrics or log fields change.
+var Schema = SchemaInfo{
+	Metrics: []MetricInfo{
+		{Name: "cpu_usage_pct", Unit: "percent", Platforms: []string{"darwin", "windows"}, Cadence: "collect_interval (5m)", Description: "System-wide CPU usage."},
+		{Name: "memory_used_mb", Unit: "MiB", Platforms: []string{"darwin", "windows"}, Cadence: "collect_interval (5m)", Description: "System-wide used memory."},
+		{Name: "memory_free_mb", Unit: "MiB", Platforms: []string{"darwin", "windows"}, Cadence: "collect_interval (5m)", Description: "System-wide free memory."},
+		{Name: "process_cpu_pct", Labels: []string{"process_name"}, Unit: "percent of one core", Platforms: []string{"darwin", "windows"}, Cadence: "collect_interval (5m)", Description: "Per-process CPU usage. On macOS only processes with RSS > 50 MB are recorded."},
+		{Name: "process_memory_mb", Labels: []string{"process_name"}, Unit: "MiB (RSS)", Platforms: []string{"darwin", "windows"}, Cadence: "collect_interval (5m)", Description: "Per-process resident memory. On macOS only processes with RSS > 50 MB are recorded."},
+		{Name: "srum_network_bytes_sent_total", Unit: "bytes (cumulative counter)", Platforms: []string{"windows"}, Cadence: "collect_interval (5m)", Description: "Live system-wide network bytes sent since boot; use increase()/rate()."},
+		{Name: "srum_network_bytes_received_total", Unit: "bytes (cumulative counter)", Platforms: []string{"windows"}, Cadence: "collect_interval (5m)", Description: "Live system-wide network bytes received since boot; use increase()/rate()."},
+		{Name: "srum_app_bytes_read_total", Labels: []string{"app_name", "user_name", "source"}, Unit: "bytes", Platforms: []string{"windows"}, Cadence: "live: 5m (cumulative per process, no source label); SRUM: hourly (source=\"srum\", usage during one ~1h period)", Description: "Disk bytes read per app."},
+		{Name: "srum_app_bytes_written_total", Labels: []string{"app_name", "user_name", "source"}, Unit: "bytes", Platforms: []string{"windows"}, Cadence: "live: 5m (cumulative per process, no source label); SRUM: hourly (source=\"srum\", usage during one ~1h period)", Description: "Disk bytes written per app."},
+		{Name: "srum_app_cycle_time_total", Labels: []string{"app_name", "user_name", "source"}, Unit: "CPU cycles", Platforms: []string{"windows"}, Cadence: "hourly (source=\"srum\", usage during one ~1h period)", Description: "CPU cycles per app from SRUM."},
+		{Name: "srum_app_foreground_cycle_time_total", Labels: []string{"app_name", "user_name", "source"}, Unit: "CPU cycles", Platforms: []string{"windows"}, Cadence: "hourly (source=\"srum\")", Description: "Foreground CPU cycles per app from SRUM."},
+		{Name: "srum_app_background_cycle_time_total", Labels: []string{"app_name", "user_name", "source"}, Unit: "CPU cycles", Platforms: []string{"windows"}, Cadence: "hourly (source=\"srum\")", Description: "Background CPU cycles per app from SRUM."},
+		{Name: "srum_app_duration_ms", Labels: []string{"app_name", "user_name"}, Unit: "milliseconds", Platforms: []string{"windows"}, Cadence: "collect_interval (5m)", Description: "Uptime of each live process."},
+	},
+	LogFields: []LogField{
+		{Name: "_time", Description: "Ingestion time (when Zenith stored the entry, within one collect_interval of the event). Used by _time: filters and start/end."},
+		{Name: "timestamp", Description: "Original event time as a string, as reported by the OS."},
+		{Name: "processName", Description: "Process that logged the event."},
+		{Name: "processID", Description: "Process ID."},
+		{Name: "subsystem", Description: "macOS subsystem, or the Windows event log/provider."},
+		{Name: "category", Description: "macOS category."},
+		{Name: "messageType", Description: "Level: Default, Info, Debug, Error, Fault (macOS); Error/Warning/Information (Windows)."},
+		{Name: "eventMessage", Description: "Message text. Search it with eventMessage:word or eventMessage:\"phrase\"; _msg only holds a placeholder."},
+	},
+	Notes: []string{
+		"Metrics are sampled every collect_interval (default 5m), so use range functions over windows of at least 5m, e.g. avg_over_time(cpu_usage_pct[1h]), max_over_time(...), quantile_over_time(0.95, ...).",
+		"Instant queries default to step=4200 (70 min lookback) so the latest 5m and hourly samples are both found.",
+		"SRUM rows (source=\"srum\") each hold about one hour of usage at their real timestamp: sum them with sum_over_time(m{source=\"srum\"}[24h]) for totals; use last_over_time(...[3h]) for the latest period.",
+		"Logs queries default to the last 24h (unless the query contains its own _time: filter, e.g. _time:1h or _time:7d) and 200 entries; and use LogsQL pipes such as '| stats by (processName) count() hits | sort by (hits desc) | limit 20' to aggregate instead of pulling raw lines.",
+		"LogsQL word filters are case-sensitive; use i(...) for case-insensitive matches, e.g. messageType:i(error).",
+	},
+}

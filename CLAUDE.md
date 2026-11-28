@@ -64,6 +64,14 @@ Tests use `httptest.NewServer` to mock the VictoriaMetrics/VictoriaLogs HTTP API
 | `/query` | POST | Natural language → LLM → MetricsQL/LogsQL → results |
 | `/recommend` | GET/POST | Proactive system health recommendations |
 | `/feedback` | POST | Submit `good`/`bad` feedback on an interaction ID |
+| `/health` | any | Liveness check, no LLM/DB call |
+| `/data/...` | GET | Read-only raw data API (`pkg/dataapi`): schema, MetricsQL instant/range queries, metric names, label values, LogsQL queries, log field values. No LLM involved. |
+
+### Claude Code Skill
+
+`.claude/skills/zenith/` lets Claude Code investigate the machine using the `/data` API. Claude writes the MetricsQL/LogsQL and does the analysis itself, so the server's LLM isn't used. `SKILL.md` tells Claude when and how to use it; `scripts/zenith.sh` wraps the endpoints with curl (`health`, `schema`, `snapshot`, `metrics`, `range`, `names`, `labels`, `logs`, `fields`) and honors `ZENITH_SERVER` / `ZENITH_TIMEOUT`. `pkg/dataapi/schema.go` describes what the collectors write. Keep it, `SKILL.md` and the `snapshot` queries in sync when metrics or log fields change.
+
+Logs are stored without `_msg_field`/`_time_field`, so VictoriaLogs puts a placeholder in `_msg`, and `_time` holds the ingestion time. The message text is in `eventMessage` and the OS event time is in `timestamp`.
 
 ### LLM Query Flow
 
