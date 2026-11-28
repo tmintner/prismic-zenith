@@ -96,7 +96,7 @@ The LLM (`pkg/gemini`, `pkg/claude`, `pkg/ollama`, or `pkg/llamacpp`) translates
 All settings live in `config.json` (see `config.json.example`). Key fields:
 
 - `listen_address`: Interface for `zenith-server` and the VictoriaMetrics/VictoriaLogs processes it starts (`-listen` flag). The default `127.0.0.1` is local-only. When it's a loopback address, `pkg/localonly.Guard` also rejects non-loopback clients and non-local `Host` headers (DNS rebinding). `0.0.0.0` exposes everything to the network without authentication.
-- `llm_provider`: `"gemini"`, `"claude"`, `"ollama"`, or `"llamacpp"` (default)
+- `llm_provider`: `"gemini"`, `"claude"`, `"ollama"`, `"llamacpp"` (default), or `"none"`. With `none`, no LLM is set up and `requireLLM` makes `/query` and `/recommend` return 503; collection, `/data` and the Claude Code skill don't need an LLM.
 - `claude_api_key` / `claude_model` / `claude_base_url` / `claude_refusal_fallback`: Claude provider settings. `ANTHROPIC_API_KEY` env var (or `-claude-key` flag) takes precedence over `claude_api_key`. `claude_base_url` optionally points at a gateway; set `claude_refusal_fallback` to `false` if that endpoint rejects beta features.
 - `metrics_bin` / `logs_bin`: Paths to VictoriaMetrics and VictoriaLogs binaries
 - `collect_interval`: Duration string (e.g. `"5m"`)

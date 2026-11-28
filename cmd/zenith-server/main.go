@@ -94,7 +94,7 @@ func main() {
 		defaultClaudeKey = cfg.ClaudeAPIKey
 	}
 
-	provider := flag.String("provider", cfg.LLMProvider, "LLM Provider (gemini, claude, ollama, llamacpp)")
+	provider := flag.String("provider", cfg.LLMProvider, "LLM Provider (gemini, claude, ollama, llamacpp, or none to run without an LLM)")
 	modelName := flag.String("model", cfg.OllamaModel, "Model name for ollama local provider")
 	apiKey := flag.String("key", defaultKey, "Gemini API Key")
 	claudeKey := flag.String("claude-key", defaultClaudeKey, "Anthropic API Key for the claude provider")
@@ -173,6 +173,11 @@ func main() {
 
 		llmProvider = llamacpp.NewClient(llamaURL)
 		log.Printf("Using Llama.cpp Provider at %s", llamaURL)
+	case "none":
+		// No LLM: collection, /health, /feedback and the read-only /data API
+		// (used by the Claude Code skill) all work; /query and /recommend
+		// return 503.
+		log.Println("No LLM provider: /query and /recommend are disabled; /data and the Claude Code skill still work")
 	default:
 		log.Fatalf("Unknown provider: %s", *provider)
 	}
@@ -196,10 +201,14 @@ func main() {
 	}
 	server := &http.Server{Addr: net.JoinHostPort(*listen, strconv.Itoa(*port)), Handler: handler}
 	http.HandleFunc("/query", func(w http.ResponseWriter, r *http.Request) {
-		handleQuery(w, r, database, llmProvider, rlDB)
+		if requireLLM(w, llmProvider) {
+			handleQuery(w, r, database, llmProvider, rlDB)
+		}
 	})
 	http.HandleFunc("/recommend", func(w http.ResponseWriter, r *http.Request) {
-		handleRecommend(w, r, database, llmProvider, rlDB)
+		if requireLLM(w, llmProvider) {
+			handleRecommend(w, r, database, llmProvider, rlDB)
+		}
 	})
 	http.HandleFunc("/feedback", func(w http.ResponseWriter, r *http.Request) {
 		handleFeedback(w, r, rlDB)
@@ -437,6 +446,18 @@ func handleQuery(w http.ResponseWriter, r *http.Request, database *db.VictoriaDB
 	id, _ := rlDB.LogExperience("query", req.Query, sqlQuery, "Success")
 	log.Println("Query analysis finished.")
 	respondJSON(w, QueryResponse{InteractionID: id, Answer: explanation})
+}
+
+// requireLLM reports whether an LLM provider is configured. If not, it
+// writes a 503 explaining how to enable one and returns false.
+func requireLLM(w http.ResponseWriter, client llm.Provider) bool {
+	if client != nil {
+		return true
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	json.NewEncoder(w).Encode(QueryResponse{Error: "no LLM provider is configured (llm_provider is \"none\"); set llm_provider to gemini, claude, ollama or llamacpp to use /query and /recommend, or use the /data API"})
+	return false
 }
 
 func respondJSON(w http.ResponseWriter, resp interface{}) {
