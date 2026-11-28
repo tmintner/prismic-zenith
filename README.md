@@ -227,8 +227,10 @@ Failed queries and recommendations still return HTTP 200, with the message in an
 - `process_cpu_pct`: Per-process CPU usage (labels: `pid`, `process_name`).
 - `process_memory_mb`: Per-process memory usage (labels: `pid`, `process_name`).
 - `srum_network_bytes_sent_total` / `srum_network_bytes_received_total`: (Windows) Network interface stats.
-- `srum_app_cycle_time_total`: (Windows) Historical CPU cycles per app.
-- `srum_app_bytes_read_total` / `srum_app_bytes_written_total`: (Windows) Disk I/O per app.
+- `srum_app_cycle_time_total` (plus `srum_app_foreground_cycle_time_total` / `srum_app_background_cycle_time_total`): (Windows) CPU cycles per app (labels: `app_name`, `user_name`).
+- `srum_app_bytes_read_total` / `srum_app_bytes_written_total`: (Windows) Disk I/O per app (labels: `app_name`, `user_name`).
+
+SRUM samples carry the label `source="srum"`. Each one is the usage during one SRUM period (about an hour), stored at the time Windows recorded it. Use `sum_over_time(...[30d])` for totals, e.g. `topk(10, sum by (app_name) (sum_over_time(srum_app_bytes_written_total{source="srum"}[30d])))`. The live per-process disk counters collected every 5 minutes share the `srum_app_bytes_*` names but have no `source` label. Zenith records the newest SRUM row it has ingested in `zenith_srum_state.json`, so each hourly run only adds new rows; delete that file to re-import everything.
 
 ### Log Schema
 Logs are ingested into VictoriaLogs with the following fields:

@@ -3,7 +3,6 @@
 package collector
 
 import (
-	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"zenith/pkg/db"
 
@@ -271,7 +269,7 @@ func CollectSrumHistoricalMetrics(database *db.VictoriaDB) (err error) {
 		return fmt.Errorf("failed to read ESE catalog: %w", err)
 	}
 
-	// 4. Read SrumIdMapTable: split into app map (IdType=0) and user map (IdType=1)
+	// 4. Read SruDbIdMapTable: app/service/package names, and user SIDs (IdType 3)
 	appIdMap := make(map[int32]string)  // appId  → app path
 	userIdMap := make(map[int32]string) // userId → SID string
 
@@ -281,37 +279,19 @@ func CollectSrumHistoricalMetrics(database *db.VictoriaDB) (err error) {
 			fmt.Printf("srum debug map keys: %v\n", row.Keys())
 			firstRowPrinted = true
 		}
-
-		idVal, ok := getInt32FromDict(row, "IdIndex")
-		if !ok {
-			idVal, ok = getInt32FromDict(row, "Id")
-		}
+		entry, ok := parseSrumIdMapRow(row)
 		if !ok {
 			return nil
 		}
-
-		idType, _ := getInt32FromDict(row, "IdType")
-
-		valStr, ok := row.Get("IdBlob")
-		if !ok {
-			valStr, ok = row.Get("Value")
-		}
-		if ok {
-			if s, ok := valStr.(string); ok {
-				name := decodeUTF16HexString(s)
-				switch idType {
-				case 1: // User SID
-					userIdMap[idVal] = name
-				default: // 0 = App path
-					appIdMap[idVal] = sanitizeAppName(name)
-				}
-			}
+		if entry.IsUser {
+			userIdMap[entry.ID] = entry.Value
+		} else {
+			appIdMap[entry.ID] = entry.Value
 		}
 		return nil
 	}
 
 	err = catalog.DumpTable(srumIdMapTable, parseSrumIdMap)
-
 	if err != nil {
 		fmt.Printf("srum warning: %s not found, trying fallback %s\n", srumIdMapTable, srumIdMapTableAlt)
 		err = catalog.DumpTable(srumIdMapTableAlt, parseSrumIdMap)
@@ -321,65 +301,84 @@ func CollectSrumHistoricalMetrics(database *db.VictoriaDB) (err error) {
 	}
 	fmt.Printf("srum debug: mapped %d app IDs, %d user IDs\n", len(appIdMap), len(userIdMap))
 
-	// 5. Read Application Resource Usage Table
-	metricsInserted := 0
-	count := 0
+	// 5. Read the whole Application Resource Usage table, keeping only rows
+	// newer than the last run. Each row covers one period (about an hour) and
+	// is stored at its own SRUM timestamp.
+	state := loadSrumState(srumStateFile)
+	now := time.Now()
+	usernames := make(map[string]string) // SID → account name cache
+
+	var rows []srumUsage
+	var newest, oldest time.Time
+	parsed, skippedTime, skippedApp := 0, 0, 0
+	usageKeysPrinted := false
+
 	err = catalog.DumpTable(srumAppResourceTable, func(row *ordereddict.Dict) error {
-		count++
-		if count > 5000 {
-			return io.EOF
+		parsed++
+		if !usageKeysPrinted {
+			fmt.Printf("srum debug usage keys: %v\n", row.Keys())
+			usageKeysPrinted = true
 		}
 
-		appId, ok := getInt32FromDict(row, "AppId")
+		u, ok := parseSrumUsageRow(row)
+		if !ok || u.Time.After(now.Add(time.Hour)) {
+			skippedTime++
+			return nil
+		}
+		if !u.Time.After(state.LastTimestamp) {
+			return nil // already ingested
+		}
+
+		appId, ok := dictInt64(row, "AppId")
 		if !ok {
+			skippedApp++
 			return nil
 		}
-
-		appName, exists := appIdMap[appId]
-		if !exists || appName == "" {
+		appName := appIdMap[int32(appId)]
+		if appName == "" {
+			skippedApp++
 			return nil
 		}
+		u.App = appName
 
-		// Resolve user name
-		userName := "unknown"
-		if userId, ok := getInt32FromDict(row, "UserId"); ok {
-			if sid, hasSid := userIdMap[userId]; hasSid && sid != "" {
-				userName = sidToUsername(sid)
+		u.User = "unknown"
+		if userId, ok := dictInt64(row, "UserId"); ok {
+			if sid := userIdMap[int32(userId)]; sid != "" {
+				name, cached := usernames[sid]
+				if !cached {
+					name = sidToUsername(sid)
+					usernames[sid] = name
+				}
+				u.User = name
 			}
 		}
 
-		cycleTime, _ := getInt64FromDict(row, "CycleTime")
-		fgCycleTime, _ := getInt64FromDict(row, "ForegroundCycleTime")
-		bgCycleTime, _ := getInt64FromDict(row, "BackgroundCycleTime")
-		bytesRead, _ := getInt64FromDict(row, "BytesRead")
-		bytesWritten, _ := getInt64FromDict(row, "BytesWritten")
-		durationMs, _ := getInt64FromDict(row, "DurationMS")
-
-		labels := map[string]string{
-			"app_name":  appName,
-			"user_name": userName,
+		if oldest.IsZero() || u.Time.Before(oldest) {
+			oldest = u.Time
 		}
-
-		database.InsertMetric("srum_app_cycle_time_total", float64(cycleTime), labels)
-		database.InsertMetric("srum_app_bytes_read_total", float64(bytesRead), labels)
-		database.InsertMetric("srum_app_bytes_written_total", float64(bytesWritten), labels)
-		if fgCycleTime > 0 {
-			database.InsertMetric("srum_app_foreground_cycle_time_total", float64(fgCycleTime), labels)
+		if u.Time.After(newest) {
+			newest = u.Time
 		}
-		if bgCycleTime > 0 {
-			database.InsertMetric("srum_app_background_cycle_time_total", float64(bgCycleTime), labels)
-		}
-		if durationMs > 0 {
-			database.InsertMetric("srum_app_duration_ms", float64(durationMs), labels)
-		}
-		metricsInserted++
+		rows = append(rows, u)
 		return nil
 	})
-
-	fmt.Printf("srum debug: successfully inserted %d application metrics from %d parsed rows\n", metricsInserted, count)
-
-	if err != nil && err != io.EOF {
+	if err != nil {
 		return fmt.Errorf("failed to dump usage table: %w", err)
+	}
+
+	samples := buildSrumSamples(rows)
+	if err := database.InsertMetricSamples(samples); err != nil {
+		return fmt.Errorf("failed to insert SRUM metrics: %w", err)
+	}
+
+	fmt.Printf("srum debug: parsed %d rows, %d new (%s to %s), %d samples inserted; skipped %d with bad timestamps, %d with unknown app\n",
+		parsed, len(rows), oldest.Format(time.RFC3339), newest.Format(time.RFC3339), len(samples), skippedTime, skippedApp)
+
+	if newest.After(state.LastTimestamp) {
+		state.LastTimestamp = newest
+		if err := saveSrumState(srumStateFile, state); err != nil {
+			fmt.Printf("srum warning: failed to save %s: %v\n", srumStateFile, err)
+		}
 	}
 
 	return nil
@@ -404,63 +403,6 @@ func sidToUsername(sidStr string) string {
 	return account
 }
 
-// decodeUTF16HexString converts a hex-encoded UTF-16LE string (as returned by
-// go-ese for Long Binary columns in SRUDB.dat) to a regular UTF-8 Go string.
-// If the input is not valid hex or UTF-16LE, the raw input is returned as-is.
-func decodeUTF16HexString(s string) string {
-	b, err := hex.DecodeString(s)
-	if err != nil || len(b) < 2 {
-		return s // not hex-encoded, return raw
-	}
-	// Interpret as little-endian UTF-16 pairs
-	u16 := make([]uint16, len(b)/2)
-	for i := range u16 {
-		u16[i] = uint16(b[2*i]) | uint16(b[2*i+1])<<8
-	}
-	// Trim null terminators
-	for len(u16) > 0 && u16[len(u16)-1] == 0 {
-		u16 = u16[:len(u16)-1]
-	}
-	if len(u16) == 0 {
-		return s
-	}
-	return string(utf16.Decode(u16))
-}
-
-// sanitizeAppName cleans up an app name decoded from SRUM, stripping null bytes
-// and normalising device paths to use forward slashes so they are safe as
-// VictoriaMetrics label values.  Returns "" for obviously corrupted entries.
-func sanitizeAppName(name string) string {
-	name = strings.TrimSpace(name)
-	// Strip embedded null bytes that remain after UTF-16 decoding
-	name = strings.ReplaceAll(name, "\x00", "")
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return ""
-	}
-
-	// Reject entries containing non-printable / binary garbage characters.
-	// Valid app names consist of printable ASCII + common Unicode path chars.
-	for _, r := range name {
-		if r < 0x20 && r != 0x09 { // control chars except tab
-			return ""
-		}
-	}
-
-	// Normalise Windows device paths: replace backslashes with forward slashes.
-	if strings.HasPrefix(name, `\`) {
-		name = strings.ReplaceAll(name, `\`, "/")
-	}
-
-	// Reject suspiciously short device paths that are clearly truncated
-	// (e.g. "/Device/" or "/Device/Har").
-	if strings.HasPrefix(name, "/Device/") && len(name) < 20 {
-		return ""
-	}
-
-	return name
-}
-
 func copyFile(src, dst string) error {
 	sourceFile, err := os.Open(src)
 	if err != nil {
@@ -476,38 +418,4 @@ func copyFile(src, dst string) error {
 
 	_, err = io.Copy(destFile, sourceFile)
 	return err
-}
-
-func getInt32FromDict(m *ordereddict.Dict, key string) (int32, bool) {
-	v, ok := m.Get(key)
-	if !ok {
-		return 0, false
-	}
-	switch t := v.(type) {
-	case int32:
-		return t, true
-	case int64:
-		return int32(t), true
-	case int:
-		return int32(t), true
-	default:
-		return 0, false
-	}
-}
-
-func getInt64FromDict(m *ordereddict.Dict, key string) (int64, bool) {
-	v, ok := m.Get(key)
-	if !ok {
-		return 0, false
-	}
-	switch t := v.(type) {
-	case int64:
-		return t, true
-	case int32:
-		return int64(t), true
-	case int:
-		return int64(t), true
-	default:
-		return 0, false
-	}
 }

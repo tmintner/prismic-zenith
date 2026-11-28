@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestVictoriaDB_InsertMetric(t *testing.T) {
@@ -77,5 +78,33 @@ func TestVictoriaDB_QueryLogs(t *testing.T) {
 
 	if !strings.Contains(res, "wifid") {
 		t.Fatalf("Expected results to contain wifid, got: %s", res)
+	}
+}
+
+func TestVictoriaDB_InsertMetricSamples(t *testing.T) {
+	var requests int
+	var lines []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		body, _ := io.ReadAll(r.Body)
+		lines = append(lines, strings.Split(strings.TrimSpace(string(body)), "\n")...)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	ts := time.Date(2026, 11, 27, 14, 0, 0, 0, time.UTC)
+	samples := make([]MetricSample, maxSamplesPerRequest+1)
+	for i := range samples {
+		samples[i] = MetricSample{Name: "m", Value: 12345678901, Labels: map[string]string{"b": `C:\x`, "a": "1"}, Time: ts}
+	}
+	if err := NewVictoriaDB(server.URL, server.URL).InsertMetricSamples(samples); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 || len(lines) != len(samples) {
+		t.Fatalf("requests=%d lines=%d", requests, len(lines))
+	}
+	want := `m{a="1",b="C:\\x"} 12345678901 1795788000000`
+	if lines[0] != want {
+		t.Fatalf("got %q, want %q", lines[0], want)
 	}
 }

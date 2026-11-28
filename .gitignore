@@ -17,6 +17,7 @@ cache/
 # Data and Databases
 zenith.db
 zenith_rl.db
+zenith_srum_state.json
 vm-data/
 vlogs-data/
 

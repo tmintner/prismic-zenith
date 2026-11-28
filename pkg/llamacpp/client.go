@@ -95,7 +95,7 @@ func (c *Client) GenerateSQL(userQuery string) (string, error) {
 		"- Return ONLY ONE line. Multi-line responses will fail.\n" +
 		"- NEVER combine metrics and logs in the same query. Choose ONE.\n" +
 		"- SRUM data (network, disk, cycle time) is exclusively stored as METRICS, never as LOGS.\n" +
-		"- For SRUM app metrics, use the label `app_name`.\n" +
+		"- For SRUM app metrics, use the label `app_name` and ALWAYS filter `source=\"srum\"`. Each sample is about one hour of usage at its real time, so use `sum_over_time(metric{source=\"srum\"}[30d])` for totals, e.g. `topk(10, sum by (app_name) (sum_over_time(srum_app_bytes_written_total{source=\"srum\"}[30d])))`.\n" +
 		"- For process metrics, use the label `process_name`.\n" +
 		"- MetricsQL regex uses `=~`, e.g., `process_memory_mb{process_name=~\"(?i)ollama\"}`.\n" +
 		"- MetricsQL NEVER uses SQL syntax like `ORDER BY` or `LIMIT`. To rank results, use `topk(n, metric)`.\n" +
