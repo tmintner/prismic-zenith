@@ -19,7 +19,7 @@ make build-cli-mac
 make clean
 ```
 
-macOS builds require `CGO_ENABLED=1` (the default on native builds). The `GEMINI_API_KEY` env var or Makefile variable is baked into the binary via `-ldflags`.
+The server and CLI are pure Go (`modernc.org/sqlite`, macOS logs via `log show`), and the Makefile builds them with `CGO_ENABLED=0`, so they need no C toolchain. Keep them free of cgo dependencies. Only `zenith-gui` needs cgo (webview), which on macOS means the Xcode command line tools. Tests run without cgo too: `CGO_ENABLED=0 go test ./...` (minus the GUI). The `GEMINI_API_KEY` env var or Makefile variable is baked into the binary via `-ldflags`.
 
 ## Running Tests
 
@@ -88,7 +88,7 @@ The LLM (`pkg/gemini`, `pkg/claude`, `pkg/ollama`, or `pkg/llamacpp`) translates
 
 ### Platform-Specific Details
 
-- **macOS**: `CGO_ENABLED=1` required. Process metrics filter to RSS > 50 MB to reduce noise.
+- **macOS**: Only the GUI needs cgo. Process metrics filter to RSS > 50 MB to reduce noise.
 - **Windows**: SRUM collection uses `internal/go-ese-patched` (a local fork of `www.velocidex.com/golang/go-ese` via `go.mod` replace directive) to parse the ESE database format. The `SruDbIdMapTable` maps integer IDs to app paths, service names and package names (IdType 0–2, UTF-16 strings) and user SIDs (IdType 3, binary). Platform-independent SRUM decoding lives in `pkg/collector/srum.go` (tested on any OS). SRUM rows are written with their own timestamps and the label `source="srum"` via `VictoriaDB.InsertMetricSamples` (batched); each row is about one hour of usage, so queries need `sum_over_time`. The newest ingested row time is kept in `zenith_srum_state.json`. SRUM is collected hourly; live per-process disk I/O (`collectProcessIOMetrics`) is collected every 5 minutes via `GetProcessIoCounters`.
 
 ### Configuration

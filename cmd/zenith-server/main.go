@@ -103,6 +103,13 @@ func main() {
 	flag.Parse()
 	*listen = strings.Trim(*listen, "[]") // accept "[::1]" as well as "::1"
 
+	// Validate the provider before starting any child process: log.Fatal skips
+	// deferred cleanup, so failing later would leave the databases running.
+	switch *provider {
+	case "gemini", "claude", "ollama", "llamacpp", "none":
+	default:
+		log.Fatalf("Unknown provider %q: use gemini, claude, ollama, llamacpp or none", *provider)
+	}
 	if *provider == "gemini" && *apiKey == "" {
 		log.Fatal("Gemini API key is required")
 	}
