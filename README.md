@@ -8,7 +8,7 @@ Zenith is a cross-platform (macOS/Windows) AI agent that monitors your system an
 - **Cross-Platform Support**:
     - **macOS**: Native Unified Logging via CGO and `top` replacement using `gopsutil`.
     - **Windows**: Native Event Logs (`EvtQuery`) and SRUM parsing using direct ESE database access.
-- **AI-Driven Analysis**: Translates natural language questions into MetricsQL (for metrics) or LogSQL (for logs) using Google Gemini, Ollama, or a built-in `llama.cpp` integration.
+- **AI-Driven Analysis**: Translates natural language questions into MetricsQL (for metrics) or LogSQL (for logs) using Anthropic Claude, Google Gemini, Ollama, or a built-in `llama.cpp` integration.
 - **System Recommendations**: Proactively analyzes system health (CPU, Memory, error logs) to provide actionable optimization tips.
 - **High-Performance Storage**: Uses **VictoriaMetrics** for metrics and **VictoriaLogs** for log entries.
 - **Zero-Setup AI**: The `llama.cpp` provider automatically downloads a default model (Qwen2.5-Coder-7B) on first run if you don't provide your own, allowing for immediate offline analysis without complex setup.
@@ -28,7 +28,7 @@ Zenith is a cross-platform (macOS/Windows) AI agent that monitors your system an
 
 ### 1. Prerequisites
 
-- **Go 1.24+**: Required for building from source.
+- **Go 1.25+**: Required for building from source.
 - **CGO**: Required for macOS builds to interface with the System Log API and the GUI's WebKit backend.
 
 > [!IMPORTANT]
@@ -62,7 +62,11 @@ Create a `config.json` in the root directory. You can use `config.json.example` 
     "llamacpp_bin": "llama-server",
     "llamacpp_model": "./models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
     "collect_interval": "5m",
-    "gemini_api_key": "YOUR_GEMINI_API_KEY_HERE"
+    "gemini_api_key": "YOUR_GEMINI_API_KEY_HERE",
+    "claude_api_key": "YOUR_ANTHROPIC_API_KEY_HERE",
+    "claude_model": "claude-sonnet-5-5",
+    "claude_base_url": "",
+    "claude_refusal_fallback": true
 }
 ```
 
@@ -70,7 +74,26 @@ Create a `config.json` in the root directory. You can use `config.json.example` 
 > If you set `"llm_provider": "llamacpp"` and leave the `llamacpp_model` field empty or pointing to a non-existent file, Zenith will automatically download the Qwen2.5-Coder-7B model on its first startup.
 
 > [!TIP]
-> You can also set `GEMINI_API_KEY` as an environment variable to avoid storing it in plain text.
+> You can also set `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` as an environment variable to avoid storing keys in plain text. Environment variables take precedence over `config.json`.
+
+#### Choosing an LLM Provider
+
+Set `llm_provider` in `config.json`, or override it at startup with `./bin/zenith-server -provider <name>`.
+
+| Provider | `llm_provider` | Runs | Key settings |
+|---|---|---|---|
+| llama.cpp (default) | `llamacpp` | Locally; the server starts `llama-server` itself | `llamacpp_bin`, `llamacpp_model`, `llamacpp_host`, `llamacpp_port` |
+| Ollama | `ollama` | Locally, against an Ollama instance you run | `ollama_host`, `ollama_port`, `ollama_model` |
+| Google Gemini | `gemini` | Cloud (`gemini-3-flash-preview`) | `gemini_api_key` or `GEMINI_API_KEY` |
+| Anthropic Claude | `claude` | Cloud (defaults to Claude Sonnet, `claude-sonnet-5-5`) | `claude_api_key` or `ANTHROPIC_API_KEY`, `claude_model`, `claude_base_url`, `claude_refusal_fallback` |
+
+**Claude settings:**
+- `claude_api_key`: your Anthropic API key. `ANTHROPIC_API_KEY` or the `-claude-key` flag override it. The server will not start with the `claude` provider unless a key is set.
+- `claude_model`: the Claude model ID (default `claude-sonnet-5-5`).
+- `claude_base_url`: leave empty to use Anthropic's API directly, or set it to a gateway/proxy URL.
+- `claude_refusal_fallback`: if Claude declines a request on safety grounds, Anthropic's servers retry it on another model. This uses a beta API feature; set it to `false` if your gateway rejects beta features.
+
+With a cloud provider, your questions and the metrics and log data needed to answer them are sent to that provider. Use `llamacpp` or `ollama` to keep everything on your machine.
 
 ### 3. Build from Source
 
@@ -111,7 +134,12 @@ victoria-logs -storageDataPath ./vlogs-data -httpListenAddr :9428
 
 ```bash
 ./bin/zenith-server
+
+# Override the LLM provider for this run
+./bin/zenith-server -provider claude
 ```
+
+Many settings can also be overridden with flags (e.g. `-port`, `-interval`, `-provider`, `-claude-model`); run `./bin/zenith-server -h` for the full list.
 
 ### 3. Open the GUI
 
@@ -156,6 +184,14 @@ Zenith can proactively analyze your system's metrics and logs to provide recomme
 > 2. **Memory Pressure**: Global memory usage is at 85%. You may experience slowdowns.
 > 3. **Error Alerts**: Found 3 Disk I/O errors in the last hour. A hardware check is recommended.
 
+### 6. Feedback
+
+Each answer includes an interaction ID. Rate it so Zenith can track which generated queries worked:
+
+```bash
+./bin/zenith-cli --id 42 --feedback good   # or: bad
+```
+
 #### Windows & SRUM Examples
 Zenith on Windows collects historical data from the System Resource Usage Monitor (SRUM).
 
@@ -163,6 +199,23 @@ Zenith on Windows collects historical data from the System Resource Usage Monito
 - **CPU Cycles**: "Show me CPU cycle time history for Chrome."
 - **Disk I/O**: "What applications have high disk read/write bytes according to SRUM?"
 - **Logs**: "Were there any 'Error' level events in the System log in the last 10 minutes?"
+
+---
+
+## HTTP API
+
+`zenith-cli` and `zenith-gui` talk to `zenith-server` over HTTP with JSON bodies (default port 8080):
+
+| Endpoint | Method | Request | Response |
+|---|---|---|---|
+| `/query` | POST | `{"query": "..."}` | `{"interaction_id": 42, "answer": "..."}` |
+| `/recommend` | GET or POST | none | `{"interaction_id": 42, "answer": "..."}` |
+| `/feedback` | POST | `{"interaction_id": 42, "feedback": 1}` (`1` good, `-1` bad) | `{"status": "ok"}` |
+
+Failed queries and recommendations still return HTTP 200, with the message in an `error` field instead of `answer`.
+
+> [!WARNING]
+> The server has no authentication and listens on all network interfaces. Anyone who can reach the port can query your system data and, with a cloud provider, use your API credit. Run it on a trusted network or block the port with a firewall.
 
 ---
 
