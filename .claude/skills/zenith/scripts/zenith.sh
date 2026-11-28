@@ -85,10 +85,10 @@ case "$cmd" in
       'label_set(last_over_time(cpu_usage_pct[10m]), "stat", "now") or label_set(avg_over_time(cpu_usage_pct[1h]), "stat", "avg_1h") or label_set(max_over_time(cpu_usage_pct[1h]), "stat", "max_1h")'
     section "Memory MB used / free (latest)" get /data/metrics/query query \
       'label_set(last_over_time(memory_used_mb[10m]), "stat", "used") or label_set(last_over_time(memory_free_mb[10m]), "stat", "free")'
-    section "Top 10 processes by CPU % (1h avg)" get /data/metrics/query query \
-      'topk(10, avg_over_time(process_cpu_pct[1h]))'
-    section "Top 10 processes by memory MB (latest)" get /data/metrics/query query \
-      'topk(10, last_over_time(process_memory_mb[10m]))'
+    section "Top 10 apps by CPU % (1h avg, summed over PIDs)" get /data/metrics/query query \
+      'topk(10, sum by (process_name) (avg_over_time(process_cpu_pct[1h])))'
+    section "Top 10 apps by memory MB (latest, summed over PIDs)" get /data/metrics/query query \
+      'topk(10, sum by (process_name) (last_over_time(process_memory_mb[10m])))'
     section "Error/fault log counts by process (1h)" get /data/logs/query query \
       '_time:1h (messageType:i(error) OR messageType:i(fault)) | stats by (processName) count() hits | sort by (hits desc) | limit 15'
     section "Latest error/fault log lines (1h)" get /data/logs/query query \

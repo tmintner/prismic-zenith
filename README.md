@@ -89,6 +89,7 @@ Set `llm_provider` in `config.json`, or override it at startup with `./bin/zenit
 | Ollama | `ollama` | Locally, against an Ollama instance you run | `ollama_host`, `ollama_port`, `ollama_model` |
 | Google Gemini | `gemini` | Cloud (`gemini-3-flash-preview`) | `gemini_api_key` or `GEMINI_API_KEY` |
 | Anthropic Claude | `claude` | Cloud (defaults to Claude Sonnet, `claude-sonnet-5-5`) | `claude_api_key` or `ANTHROPIC_API_KEY`, `claude_model`, `claude_base_url`, `claude_refusal_fallback` |
+| None | `none` | No LLM. Collection, `/health`, `/feedback` and the `/data` API still work; `/query` and `/recommend` return HTTP 503 | — |
 
 **Claude settings:**
 - `claude_api_key`: your Anthropic API key. `ANTHROPIC_API_KEY` or the `-claude-key` flag override it. The server will not start with the `claude` provider unless a key is set.
@@ -97,6 +98,8 @@ Set `llm_provider` in `config.json`, or override it at startup with `./bin/zenit
 - `claude_refusal_fallback`: if Claude declines a request on safety grounds, Anthropic's servers retry it on another model. This uses a beta API feature; set it to `false` if your gateway rejects beta features.
 
 With a cloud provider, your questions and the metrics and log data needed to answer them are sent to that provider. Use `llamacpp` or `ollama` to keep everything on your machine.
+
+If you only use the Claude Code skill, choose `none`. The skill does its own analysis, so the server doesn't need to download a model, run `llama-server`, or hold an API key. The CLI's questions and `recommend`, and the GUI's chat, need a provider.
 
 ### 3. Build from Source
 
@@ -197,7 +200,7 @@ Each answer includes an interaction ID. Rate it so Zenith can track which genera
 
 ### 7. Ask from Claude Code
 
-The repository ships a Claude Code skill in `.claude/skills/zenith/`. With the skill, Claude reads the raw metrics and logs from `zenith-server`, writes its own MetricsQL/LogsQL, and does the analysis itself, so the server's configured LLM is not used. Open Claude Code in this folder with `zenith-server` running and ask about your machine in plain words ("why is my Mac slow?", "what used the most memory in the last hour?"), or call it directly:
+The repository ships a Claude Code skill in `.claude/skills/zenith/`. With the skill, Claude reads the raw metrics and logs from `zenith-server`, writes its own MetricsQL/LogsQL, and does the analysis itself, so the server's configured LLM is not used, and you can run the server with no LLM at all (`./bin/zenith-server -provider none`, or `"llm_provider": "none"`). Open Claude Code in this folder with `zenith-server` running and ask about your machine in plain words ("why is my Mac slow?", "what used the most memory in the last hour?"), or call it directly:
 
 ```text
 /zenith Which processes had the highest CPU this afternoon?

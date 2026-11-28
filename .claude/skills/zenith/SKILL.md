@@ -46,7 +46,9 @@ the request didn't look local: use `localhost` or `127.0.0.1` in the address.
 1. Run `health`. Exit code 2 means the server is not running: tell the user
    and suggest `./bin/zenith-server` (after `make build-mac` if needed). Don't
    start it yourself unless asked; it runs indefinitely, so if asked, run it
-   in the background. A "no /data API" error means the running binary is older
+   in the background. The skill needs no LLM provider, so suggest
+   `./bin/zenith-server -provider none` (or `"llm_provider": "none"`) to avoid
+   starting or downloading a local model. A "no /data API" error means the running binary is older
    than this skill: it needs a rebuild and restart.
 2. The first time in a conversation, run `schema` (and `names` if you need to
    know which metrics exist here — Windows-only `srum_*` metrics are absent on
@@ -74,6 +76,13 @@ the request didn't look local: use `localhost` or `127.0.0.1` in the address.
   functions; `last_over_time(m[10m])` is the "current" value.
 - Regex label matches (`=~`) must match the whole value: use
   `{process_name=~"(?i).*chrome.*"}`, not `"(?i)chrome"`.
+- `process_*` metrics have one series per `pid`, so an app with several
+  processes (Chrome helpers) or one that restarted shows up several times.
+  Group with `sum by (process_name) (...)` for per-app totals.
+- Right after the server starts, instant queries can come back empty for about
+  30 seconds (VictoriaMetrics hides the newest samples that long). Wait and
+  retry before concluding there's no data. History only covers the time the
+  server has been running.
 - `process_*` metrics on macOS only include processes using more than 50 MB RSS.
 - SRUM rows (`source="srum"`, Windows) each hold about one hour of usage:
   total them with `sum_over_time(m{source="srum"}[24h])`, grouped with
