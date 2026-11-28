@@ -7,7 +7,11 @@ import (
 )
 
 type Config struct {
-	ServerHost      string `json:"server_host"`
+	ServerHost string `json:"server_host"`
+	// ListenAddress is the interface zenith-server and the VictoriaMetrics/
+	// VictoriaLogs processes it starts listen on. The default 127.0.0.1 only
+	// accepts requests from this machine; "0.0.0.0" listens on all interfaces.
+	ListenAddress   string `json:"listen_address"`
 	ServerPort      int    `json:"server_port"`
 	MetricsHost     string `json:"metrics_host"`
 	MetricsPort     int    `json:"metrics_port"`
@@ -48,6 +52,7 @@ func LoadConfig(path string) (*Config, error) {
 
 	cfg := &Config{
 		ServerHost:      "localhost",
+		ListenAddress:   "127.0.0.1",
 		ServerPort:      8080,
 		MetricsHost:     "localhost",
 		MetricsPort:     8428,

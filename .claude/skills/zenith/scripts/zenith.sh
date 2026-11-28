@@ -14,7 +14,8 @@
 #   zenith.sh snapshot                            overview of current system health
 #
 # Times: "now", relative like 2h / -30m / 168h, unix seconds, or RFC3339.
-# Server address: $ZENITH_SERVER (default http://localhost:8080).
+# Server address: $ZENITH_SERVER (default http://localhost:8080). The server
+# accepts local requests only unless its listen_address is 0.0.0.0.
 
 set -euo pipefail
 
@@ -23,7 +24,7 @@ SERVER="${SERVER%/}"
 case "$SERVER" in http://*|https://*) ;; *) SERVER="http://$SERVER" ;; esac
 TIMEOUT="${ZENITH_TIMEOUT:-60}"
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 
 fail_unreachable() {
   echo "zenith: cannot reach zenith-server at $SERVER" >&2
@@ -48,6 +49,10 @@ get() {
     exit 1
   fi
   printf '%s\n' "$out"
+  if [ "$code" = 403 ]; then
+    echo "zenith: HTTP 403, the server only accepts local requests; use localhost/127.0.0.1 or an SSH tunnel" >&2
+    exit 1
+  fi
   if [ "$code" -ge 400 ]; then
     echo "zenith: HTTP $code from $path" >&2
     exit 1

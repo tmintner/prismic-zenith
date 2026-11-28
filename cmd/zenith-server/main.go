@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -25,6 +26,7 @@ import (
 	"zenith/pkg/gemini"
 	"zenith/pkg/llamacpp"
 	"zenith/pkg/llm"
+	"zenith/pkg/localonly"
 	"zenith/pkg/ollama"
 	"zenith/pkg/rl"
 )
@@ -49,6 +51,7 @@ func main() {
 	}
 
 	port := flag.Int("port", cfg.ServerPort, "HTTP server port")
+	listen := flag.String("listen", cfg.ListenAddress, "Interface for the server and its databases: 127.0.0.1 = this machine only, 0.0.0.0 = all interfaces")
 	collectInterval := flag.String("interval", cfg.CollectInterval, "Collection interval (e.g., 5m, 1h)")
 	metricsURL := flag.String("metrics-url", fmt.Sprintf("http://%s:%d", cfg.MetricsHost, cfg.MetricsPort), "VictoriaMetrics URL")
 	logsURL := flag.String("logs-url", fmt.Sprintf("http://%s:%d", cfg.LogsHost, cfg.LogsPort), "VictoriaLogs URL")
@@ -98,6 +101,7 @@ func main() {
 	claudeModel := flag.String("claude-model", cfg.ClaudeModel, "Claude model ID for the claude provider")
 	claudeBaseURL := flag.String("claude-base-url", cfg.ClaudeBaseURL, "Optional Anthropic API base URL override (e.g. a gateway)")
 	flag.Parse()
+	*listen = strings.Trim(*listen, "[]") // accept "[::1]" as well as "::1"
 
 	if *provider == "gemini" && *apiKey == "" {
 		log.Fatal("Gemini API key is required")
@@ -111,10 +115,10 @@ func main() {
 	logsPort := extractPort(*logsURL, cfg.LogsPort)
 
 	// Start VictoriaMetrics and VictoriaLogs
-	metricsCmd := startProcess(*metricsBin, "-storageDataPath", *metricsData, "-httpListenAddr", fmt.Sprintf(":%d", metricsPort))
+	metricsCmd := startProcess(*metricsBin, "-storageDataPath", *metricsData, "-httpListenAddr", net.JoinHostPort(*listen, strconv.Itoa(metricsPort)))
 	defer stopProcess(metricsCmd)
 
-	logsCmd := startProcess(*logsBin, "-storageDataPath", *logsData, "-httpListenAddr", fmt.Sprintf(":%d", logsPort))
+	logsCmd := startProcess(*logsBin, "-storageDataPath", *logsData, "-httpListenAddr", net.JoinHostPort(*listen, strconv.Itoa(logsPort)))
 	defer stopProcess(logsCmd)
 
 	// Wait a moment for databases to start
@@ -184,7 +188,13 @@ func main() {
 	go startScheduler(database, *collectInterval)
 
 	// Start HTTP Server
-	server := &http.Server{Addr: fmt.Sprintf(":%d", *port)}
+	var handler http.Handler = http.DefaultServeMux
+	localOnly := localonly.IsLoopbackListen(*listen)
+	if localOnly {
+		// Also reject non-local Host headers (DNS rebinding from a browser).
+		handler = localonly.Guard(handler)
+	}
+	server := &http.Server{Addr: net.JoinHostPort(*listen, strconv.Itoa(*port)), Handler: handler}
 	http.HandleFunc("/query", func(w http.ResponseWriter, r *http.Request) {
 		handleQuery(w, r, database, llmProvider, rlDB)
 	})
@@ -202,7 +212,11 @@ func main() {
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 
 	go func() {
-		log.Printf("Starting Zenith Server on port %d...", *port)
+		if localOnly {
+			log.Printf("Starting Zenith Server on %s (local requests only)...", server.Addr)
+		} else {
+			log.Printf("Starting Zenith Server on %s (WARNING: reachable from the network, no authentication)...", server.Addr)
+		}
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("HTTP server failed: %v", err)
 		}

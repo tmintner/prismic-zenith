@@ -32,8 +32,14 @@ Run the helper from the repository root:
 | `fields <field> ['<LogsQL>']` | Distinct values of a log field with hit counts |
 
 Times may be `now`, relative (`2h`, `-30m`, `168h` — no `d` unit), unix
-seconds, or RFC3339. Set `ZENITH_SERVER` (e.g. `http://windows11.local:8080`)
-to read another machine.
+seconds, or RFC3339.
+
+The server only accepts requests from its own machine by default
+(`listen_address` is `127.0.0.1`). To read another machine, the user can open
+an SSH tunnel (`ssh -L 8080:localhost:8080 windows11.local`) and you keep the default
+address. Or, if that server was started with `listen_address` set to `0.0.0.0`,
+set `ZENITH_SERVER` (e.g. `http://windows11.local:8080`). A 403 response means
+the request didn't look local: use `localhost` or `127.0.0.1` in the address.
 
 ## Workflow
 
