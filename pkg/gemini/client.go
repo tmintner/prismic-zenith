@@ -34,7 +34,7 @@ func NewClient(ctx context.Context, apiKey string) (*Client, error) {
 				"'srum_network_bytes_sent_total', 'srum_network_bytes_received_total', 'srum_app_cycle_time_total', 'srum_app_bytes_read_total', 'srum_app_bytes_written_total'. " +
 				"Query this using MetricsQL (PromQL-compatible).\n" +
 				"2. VictoriaLogs (Logs): Use this for event logs (Windows Event Log, console messages). " +
-				"Query using LogsQL (Syntax: `field:value` or `field:\"value\"`). Fields: 'processName', 'subsystem', 'category', 'messageType', 'eventMessage'. " +
+				"Query using LogsQL (Syntax: `field:value` or `field:\"value\"`). Fields: 'processName', 'subsystem', 'category', 'messageType', '_msg' (the message text). " +
 				"NEVER use square brackets `[]`, NEVER use comparison operators like `>`, `<`, `>=`, `<=`, and NEVER use time filters (e.g., `timestamp`, `now`, `-1d`) in LogsQL filters. All time filtering is handled by the server.\n\n" +
 				"Your goal is to translate natural language questions into EXACTLY ONE appropriate query, " +
 				"prefixed with either 'METRIC:' or 'LOG:'. " +
@@ -59,7 +59,7 @@ func (c *Client) GenerateSQL(userQuery string) (string, error) {
 		"- Live process uptime (label `app_name`): srum_app_duration_ms\n"+
 		"- SRUM network (NO label needed): srum_network_bytes_sent_total, srum_network_bytes_received_total\n\n"+
 		"Logs (VictoriaLogs - LogsQL):\n"+
-		"- Fields: processName, subsystem, category, messageType, eventMessage\n"+
+		"- Fields: processName, subsystem, category, messageType, _msg (the message text)\n"+
 		"- Syntax: `field:value` or `field:\"exact string\"`\n\n"+
 		"Rules:\n"+
 		"1. Return ONLY ONE line. Do NOT truncate metric names.\n"+
@@ -81,7 +81,7 @@ func (c *Client) GenerateSQL(userQuery string) (string, error) {
 		"Example 'Any SRUM data': `METRIC:count(last_over_time(srum_app_bytes_read_total{source=\"srum\"}[30d]))`\n"+
 		"Example 'Most disk IO apps': `METRIC:topk(10, sum by (app_name) (sum_over_time(srum_app_bytes_written_total{source=\"srum\"}[30d])))`\n"+
 		"Example 'Most CPU apps (SRUM)': `METRIC:topk(10, sum by (app_name) (sum_over_time(srum_app_cycle_time_total{source=\"srum\"}[30d])))`\n"+
-		"Example LogsQL: `LOG:eventMessage:\"error\" AND processName:\"wifid\"`\n\n"+
+		"Example LogsQL: `LOG:_msg:\"error\" AND processName:\"wifid\"`\n\n"+
 		"Query: %s\n\nResponse:", userQuery)
 
 	resp, err := c.Model.GenerateContent(c.Ctx, genai.Text(prompt))

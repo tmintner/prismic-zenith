@@ -1,6 +1,7 @@
 package db
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,8 +12,12 @@ import (
 
 func TestVictoriaDB_InsertMetric(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/write" {
-			t.Errorf("Expected path /write, got %s", r.URL.Path)
+		if r.URL.Path != "/api/v1/import/prometheus" {
+			t.Errorf("Expected path /api/v1/import/prometheus, got %s", r.URL.Path)
+		}
+		body, _ := io.ReadAll(r.Body)
+		if !strings.HasPrefix(string(body), `test_metric{host="localhost",test="true"} 42 `) {
+			t.Errorf("unexpected body %q", body)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -27,57 +32,119 @@ func TestVictoriaDB_InsertMetric(t *testing.T) {
 }
 
 func TestVictoriaDB_InsertLogs(t *testing.T) {
+	var got []map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/insert/jsonline" {
 			t.Errorf("Expected path /insert/jsonline, got %s", r.URL.Path)
 		}
-
-		body, _ := io.ReadAll(r.Body)
-		if !strings.Contains(string(body), "test-process") {
-			t.Errorf("Expected body to contain test-process, got %s", string(body))
+		q := r.URL.Query()
+		if q.Get("_msg_field") != "eventMessage" || q.Get("_time_field") != "timestamp" {
+			t.Errorf("missing _msg_field/_time_field params: %s", r.URL.RawQuery)
 		}
-
+		dec := json.NewDecoder(r.Body)
+		for {
+			var m map[string]any
+			if err := dec.Decode(&m); err == io.EOF {
+				break
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, m)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
 
 	v := NewVictoriaDB(server.URL, server.URL)
 	entries := []LogEntry{
-		{
-			Timestamp:    "2024-01-01T00:00:01Z",
-			ProcessName:  "test-process",
-			EventMessage: "batch message 1",
-		},
+		// macOS `log show --style json` format.
+		{Timestamp: "2026-11-28 14:11:50.158608-0600", ProcessName: "test-process", EventMessage: "batch message 1"},
+		// Windows event log SystemTime (7 fractional digits).
+		{Timestamp: "2026-11-28T20:11:51.1586080Z", ProcessName: "svc", EventMessage: "batch message 2"},
+		// Unparseable: cleared so VictoriaLogs keeps the line with ingestion time.
+		{Timestamp: "garbage", ProcessName: "x", EventMessage: "batch message 3"},
 	}
-	err := v.InsertLogs(entries)
-	if err != nil {
+	if err := v.InsertLogs(entries); err != nil {
 		t.Fatalf("Failed to insert logs: %v", err)
+	}
+	want := []string{"2026-11-28T20:11:50.158608Z", "2026-11-28T20:11:51.158608Z", ""}
+	if len(got) != len(want) {
+		t.Fatalf("got %d lines, want %d", len(got), len(want))
+	}
+	for i, w := range want {
+		if got[i]["timestamp"] != w {
+			t.Errorf("line %d: timestamp %v, want %q", i, got[i]["timestamp"], w)
+		}
+		if got[i]["eventMessage"] != entries[i].EventMessage {
+			t.Errorf("line %d: eventMessage %v", i, got[i]["eventMessage"])
+		}
+	}
+}
+
+func TestVictoriaDB_InsertLog(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/insert/jsonline" || r.URL.Query().Get("_msg_field") != "eventMessage" || r.URL.Query().Get("_time_field") != "timestamp" {
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"timestamp":"2026-11-28T20:11:51.1234567Z"`) {
+			t.Errorf("unexpected body %s", body)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	err := NewVictoriaDB(server.URL, server.URL).InsertLog(LogEntry{Timestamp: "2026-11-28T20:11:51.1234567Z", EventMessage: "m"})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestVictoriaDB_QueryLogs(t *testing.T) {
-	mockResponse := `{"processName":"wifid","eventMessage":"connected"}` + "\n"
+	mockResponse := `{"processName":"wifid","_msg":"connected"}` + "\n"
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/select/logsql/query" {
-			t.Errorf("Expected path /select/logsql/query, got %s", r.URL.Path)
-		}
-		if r.URL.Query().Get("query") != "processName:\"wifid\"" {
-			t.Errorf("Expected query param processName:\"wifid\", got %s", r.URL.Query().Get("query"))
-		}
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(mockResponse))
-	}))
-	defer server.Close()
-
-	v := NewVictoriaDB(server.URL, server.URL)
-	res, err := v.QueryLogs("processName:\"wifid\"")
-	if err != nil {
-		t.Fatalf("Failed to query logs: %v", err)
+	tests := []struct {
+		name      string
+		query     string
+		wantQuery string
+		wantStart bool
+	}{
+		{"filter", `processName:"wifid"`, `processName:"wifid"`, true},
+		{"pipes and OR", `* | filter _msg:i(error) OR messageType:i(error) | limit 10`, `* | filter _msg:i(error) OR messageType:i(error) | limit 10`, true},
+		{"empty", "", "*", true},
+		{"own time filter", `_time:7d processName:"wifid"`, `_time:7d processName:"wifid"`, false},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := time.Now().Add(-24*time.Hour - time.Second)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/select/logsql/query" {
+					t.Errorf("Expected path /select/logsql/query, got %s", r.URL.Path)
+				}
+				q := r.URL.Query()
+				if q.Get("query") != tt.wantQuery {
+					t.Errorf("query = %q, want %q", q.Get("query"), tt.wantQuery)
+				}
+				start := q.Get("start")
+				if !tt.wantStart {
+					if start != "" {
+						t.Errorf("start = %q, want none", start)
+					}
+				} else if ts, err := time.Parse(time.RFC3339, start); err != nil || ts.Before(before) || ts.After(time.Now().Add(-24*time.Hour)) {
+					t.Errorf("start = %q, want about 24h ago", start)
+				}
+				w.Write([]byte(mockResponse))
+			}))
+			defer server.Close()
 
-	if !strings.Contains(res, "wifid") {
-		t.Fatalf("Expected results to contain wifid, got: %s", res)
+			res, err := NewVictoriaDB(server.URL, server.URL).QueryLogs(tt.query)
+			if err != nil {
+				t.Fatalf("Failed to query logs: %v", err)
+			}
+			if !strings.Contains(res, "wifid") {
+				t.Fatalf("Expected results to contain wifid, got: %s", res)
+			}
+		})
 	}
 }
 

@@ -125,7 +125,7 @@ func (c *Client) GenerateSQL(userQuery string) (string, error) {
 		"- Live process uptime (label `app_name`): srum_app_duration_ms\n"+
 		"- SRUM network (NO label needed): srum_network_bytes_sent_total, srum_network_bytes_received_total\n\n"+
 		"Logs (VictoriaLogs - LogsQL):\n"+
-		"- Fields: processName, subsystem, category, messageType, eventMessage\n"+
+		"- Fields: processName, subsystem, category, messageType, _msg (the message text)\n"+
 		"- Syntax: `field:value` or `field:\"exact string\"`\n\n"+
 		"Rules:\n"+
 		"1. Return ONLY ONE line. Do NOT truncate metric names.\n"+
@@ -148,7 +148,7 @@ func (c *Client) GenerateSQL(userQuery string) (string, error) {
 		"Example 'Any SRUM data': `METRIC:count(last_over_time(srum_app_bytes_read_total{source=\"srum\"}[30d]))`\n"+
 		"Example 'Most disk IO apps': `METRIC:topk(10, sum by (app_name) (sum_over_time(srum_app_bytes_written_total{source=\"srum\"}[30d])))`\n"+
 		"Example 'Most CPU apps (SRUM)': `METRIC:topk(10, sum by (app_name) (sum_over_time(srum_app_cycle_time_total{source=\"srum\"}[30d])))`\n"+
-		"Example LogsQL: `LOG:eventMessage:\"error\" AND processName:\"wifid\"`\n\n"+
+		"Example LogsQL: `LOG:_msg:\"error\" AND processName:\"wifid\"`\n\n"+
 		"Query: %s", userQuery)
 
 	resp, err := c.generate(prompt, anthropic.BetaOutputConfigEffortLow, 4096)

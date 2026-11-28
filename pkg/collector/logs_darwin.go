@@ -17,7 +17,7 @@ type LogShowEntry struct {
 	ProcessName  string `json:"processImagePath"`
 	Subsystem    string `json:"subsystem"`
 	Category     string `json:"category"`
-	LogLevel     int    `json:"messageType"`
+	LogLevel     string `json:"messageType"` // Default, Info, Debug, Error, Fault
 	EventMessage string `json:"eventMessage"`
 }
 
@@ -54,9 +54,11 @@ func CollectLogs(database *db.VictoriaDB, duration string) error {
 	for _, raw := range rawEntries {
 		logs = append(logs, db.LogEntry{
 			Timestamp:    raw.Timestamp,
+			ProcessID:    raw.ProcessID,
 			ProcessName:  raw.ProcessName,
+			Subsystem:    raw.Subsystem,
 			Category:     raw.Category,
-			LogLevel:     fmt.Sprintf("%d", raw.LogLevel),
+			LogLevel:     raw.LogLevel,
 			EventMessage: raw.EventMessage,
 		})
 	}

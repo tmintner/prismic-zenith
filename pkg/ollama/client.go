@@ -84,7 +84,7 @@ func (c *Client) GenerateSQL(userQuery string) (string, error) {
 		"   SRUM app history (labels `app_name`, `user_name`; ALWAYS filter `source=\"srum\"`): srum_app_cycle_time_total, srum_app_foreground_cycle_time_total, srum_app_background_cycle_time_total, srum_app_bytes_read_total, srum_app_bytes_written_total. Each sample is the usage during ONE period of about an hour, stored at its real time: use `sum_over_time(m{source=\"srum\"}[30d])` for totals and `last_over_time(m{source=\"srum\"}[3h])` for the latest period.\n"+
 		"   Live process uptime (label `app_name`): srum_app_duration_ms\n"+
 		"   SRUM network (NO label needed): srum_network_bytes_sent_total, srum_network_bytes_received_total\n"+
-		"2. VictoriaLogs (Logs): Query using LogsQL (Syntax: `field:value`). Fields: processName, subsystem, category, messageType, eventMessage.\n\n"+
+		"2. VictoriaLogs (Logs): Query using LogsQL (Syntax: `field:value`). Fields: processName, subsystem, category, messageType, _msg (the message text).\n\n"+
 		"Based on the user query, provide EXACTLY ONE database query prefixed with 'METRIC:' or 'LOG:'. Do NOT include explanation or markdown.\n\n"+
 		"Rules for Queries:\n"+
 		"- Return ONLY ONE line. Do NOT truncate the query or cut off metric names.\n"+
@@ -106,7 +106,7 @@ func (c *Client) GenerateSQL(userQuery string) (string, error) {
 		"Example 'Any SRUM data': `METRIC:count(last_over_time(srum_app_bytes_read_total{source=\"srum\"}[30d]))`\n"+
 		"Example 'Most disk IO apps': `METRIC:topk(10, sum by (app_name) (sum_over_time(srum_app_bytes_written_total{source=\"srum\"}[30d])))`\n"+
 		"Example 'Most CPU apps (SRUM)': `METRIC:topk(10, sum by (app_name) (sum_over_time(srum_app_cycle_time_total{source=\"srum\"}[30d])))`\n"+
-		"Example LogsQL: `LOG:eventMessage:\"error\" AND processName:\"wifid\"`\n\n"+
+		"Example LogsQL: `LOG:_msg:\"error\" AND processName:\"wifid\"`\n\n"+
 		"Query: %s\n\n"+
 		"Response:", userQuery)
 

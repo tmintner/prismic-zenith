@@ -260,10 +260,12 @@ SRUM samples carry the label `source="srum"`. Each one is the usage during one S
 
 ### Log Schema
 Logs are ingested into VictoriaLogs with the following fields:
-- `timestamp`: Event time.
+- `_time`: Event time as reported by the OS.
 - `processName`: Source of the log (e.g., ProviderName on Windows).
-- `messageType`: Log level (e.g., LevelDisplayName on Windows, info/error on macOS).
-- `eventMessage`: The actual log content.
+- `messageType`: Log level (`Default`/`Info`/`Debug`/`Error`/`Fault` on macOS, `info`/`warning`/`error`/`critical` on Windows).
+- `_msg`: The actual log content.
+
+Entries stored by older versions have a placeholder in `_msg` with the text in `eventMessage`, and the ingestion time in `_time` with the event time in `timestamp`.
 
 ### Windows Testing (UTM)
 If you have a UTM VM named `Windows11`, you can use the integrated UTM skill to automate testing.
