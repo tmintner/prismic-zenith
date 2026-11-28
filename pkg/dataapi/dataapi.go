@@ -12,6 +12,7 @@
 //	/data/metrics/label_values values of one label              (label, match, start, end)
 //	/data/logs/query           VictoriaLogs LogsQL query        (query, start, end, limit; default last 24h, 200)
 //	/data/logs/field_values    values of one log field          (field, query, start, end, limit)
+//	/data/disk/scan            latest folder size scan report (RegisterDiskScan)
 //
 // Responses are passed through from VictoriaMetrics/VictoriaLogs unchanged
 // (Prometheus-style JSON for metrics, NDJSON for logs).
@@ -19,9 +20,11 @@ package dataapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -240,4 +243,26 @@ func (h *handler) logFieldValues(w http.ResponseWriter, r *http.Request) error {
 func (h *handler) schema(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Type", "application/json")
 	return json.NewEncoder(w).Encode(Schema)
+}
+
+// RegisterDiskScan serves the latest folder scan report (written by the disk
+// scanner to reportPath) at /data/disk/scan.
+func RegisterDiskScan(mux *http.ServeMux, reportPath string) {
+	mux.HandleFunc("/data/disk/scan", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed, use GET")
+			return
+		}
+		data, err := os.ReadFile(reportPath)
+		if errors.Is(err, os.ErrNotExist) {
+			writeError(w, http.StatusNotFound, "no folder scan yet: the first scan runs when zenith-server starts and can take several minutes (disk_scan_interval may be off)")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(data)
+	})
 }

@@ -250,6 +250,7 @@ The read-only data API returns stored metrics and logs without calling the LLM. 
 | `/data/metrics/label_values` | `label`, `match`, `start`, `end` | e.g. `label=process_name` |
 | `/data/logs/query` | `query`, `start`, `end`, `limit` | LogsQL; last 24h unless the query has a `_time:` filter; `limit` defaults to 200 (max 5000) |
 | `/data/logs/field_values` | `field`, `query`, `start`, `end`, `limit` | Distinct values of a log field |
+| `/data/disk/scan` | none | Latest folder scan report (JSON); 404 until the first scan finishes |
 
 `start`, `end` and `time` take unix seconds, RFC3339, `now`, or a duration before now such as `2h` or `-30m`.
 
@@ -270,6 +271,22 @@ Failed queries and recommendations still return HTTP 200, with the message in an
 - `srum_network_bytes_sent_total` / `srum_network_bytes_received_total`: (Windows) Network interface stats.
 - `srum_app_cycle_time_total` (plus `srum_app_foreground_cycle_time_total` / `srum_app_background_cycle_time_total`): (Windows) CPU cycles per app (labels: `app_name`, `user_name`).
 - `srum_app_bytes_read_total` / `srum_app_bytes_written_total`: (Windows) Disk I/O per app (labels: `app_name`, `user_name`).
+- `disk_total_bytes` / `disk_used_bytes` / `disk_free_bytes` / `disk_used_pct`: Space on each mounted volume, every collection (labels: `mountpoint`, `device`, `fstype`).
+- `folder_size_bytes` / `folder_file_count`: The largest folders from the folder scan (labels: `path`, `root`, `depth`, and `category` for known cleanup targets).
+- `large_file_bytes`: The largest files from the folder scan (label: `path`).
+- `cleanup_candidate_bytes`: Caches, `node_modules`, Xcode DerivedData and simulators, the Trash, Downloads and similar folders worth reviewing (labels: `path`, `category`).
+- `disk_scan_bytes` / `disk_scan_files` / `disk_scan_errors` / `disk_scan_duration_seconds`: Folder scan totals per root.
+
+#### Folder scan
+
+Every `disk_scan_interval` (default `6h`; `"off"` disables it), and once at startup, Zenith walks the folders in `disk_scan_paths` (default: your home folder). It records:
+- the `disk_scan_top` (100) largest folders down to `disk_scan_depth` (3) levels,
+- the 50 largest files of at least `disk_scan_min_file_mb` (256 MB),
+- cleanup candidates of 50 MB or more at any depth, each with a hint on how to clear it.
+
+The scan never follows symlinks or crosses into other volumes, and sizes are the space actually used on disk. The latest report is saved to `zenith_disk_scan.json` and served at `/data/disk/scan`, which is what the Claude skill's `disk` command reads. Zenith only reports; it never deletes anything.
+
+On macOS, folders protected by privacy settings (Mail, Messages, Safari and others) can't be read unless the app running `zenith-server` (for example Terminal) has **Full Disk Access** in System Settings → Privacy & Security. macOS may also ask for access to Desktop, Documents and Downloads the first time. Unreadable folders are counted in `disk_scan_errors`.
 
 SRUM samples carry the label `source="srum"`. Each one is the usage during one SRUM period (about an hour), stored at the time Windows recorded it. Use `sum_over_time(...[30d])` for totals, e.g. `topk(10, sum by (app_name) (sum_over_time(srum_app_bytes_written_total{source="srum"}[30d])))`. The live per-process disk counters collected every 5 minutes share the `srum_app_bytes_*` names but have no `source` label. Zenith records the newest SRUM row it has ingested in `zenith_srum_state.json`, so each hourly run only adds new rows; delete that file to re-import everything.
 

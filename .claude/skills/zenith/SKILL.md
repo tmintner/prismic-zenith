@@ -1,6 +1,6 @@
 ---
 name: zenith
-description: Investigate this machine's performance and health from the metrics and logs the Zenith server collects — CPU, memory, per-process usage, network, disk I/O, system logs and errors, and (on Windows) SRUM per-app history. Use when the user asks things like "why is my machine slow", "what used the most CPU/memory/network today", "any errors in the logs in the last hour", "what changed since this morning", or wants health recommendations.
+description: Investigate this machine's performance and health from the metrics and logs the Zenith server collects — CPU, memory, per-process usage, network, disk space and the largest folders and files, system logs and errors, and (on Windows) SRUM per-app history. Use when the user asks things like "why is my machine slow", "what used the most CPU/memory/network today", "my disk is full, what can I clean up", "what's taking up space", "any errors in the logs in the last hour", or wants health recommendations.
 argument-hint: "<question about this machine> | snapshot"
 allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/zenith.sh:*), Bash(bash ${CLAUDE_SKILL_DIR}/scripts/zenith.sh:*)
 ---
@@ -24,6 +24,7 @@ ${CLAUDE_SKILL_DIR}/scripts/zenith.sh <command> [args]
 | `health` | `{"status": "ok"}` if the server is up |
 | `schema` | Every metric (labels, unit, cadence, platform), log field, and query tips |
 | `snapshot` | CPU, memory, top processes, and recent error logs in one go |
+| `disk` | Volume sizes and free space, plus the latest folder scan: largest folders and files, cleanup candidates with hints |
 | `metrics '<MetricsQL>' [time]` | Instant query, Prometheus JSON (`data.result[].metric` / `.value`) |
 | `range '<MetricsQL>' [start] [end] [step]` | Time series (`.values`); defaults: last 1h, 5m step |
 | `names` | Metric names that actually have data on this host |
@@ -70,6 +71,36 @@ the request didn't look local: use `localhost` or `127.0.0.1` in the address.
    ranges you saw, say what you queried, and say plainly when there is no data.
    Never invent values. Recommendations should point at specific processes or
    errors you found.
+
+## Disk space and cleanup
+
+For "what's using my disk" or "what can I clean up", run `disk`. The folder
+scan report (JSON) has:
+
+- `roots`: total bytes, files and `errors` (unreadable folders) per scanned
+  root, normally the home folder. Many errors usually mean macOS privacy
+  permissions blocked parts of the scan (Full Disk Access fixes it); say so,
+  because totals will be low.
+- `folders`: the largest folders down to a few levels deep, sorted by size.
+  Parents come before children, so read it as a tree: find the big top-level
+  folders, then which subfolders make them big.
+- `large_files`: the biggest individual files with modification times. Old,
+  large files (disk images, videos, archives, VM disks) are good leads.
+- `cleanup_candidates`: caches, `node_modules`, Xcode DerivedData and
+  simulators, the Trash, Downloads and similar, with a `hint` saying how to
+  clear each one safely.
+- `started_at`/`finished_at`: the scan runs every few hours, so mention when
+  the data is from. A 404 means no scan has finished yet (the first one runs
+  at startup and can take several minutes).
+
+Give a prioritized list: biggest safe wins first (with the hint's command or
+action), then large items the user should review themselves. **Never delete
+anything yourself.** Recommend; let the user decide and do it. Treat
+Downloads and large personal files as "review", not "safe to delete". For
+trends ("what grew this week"), use `range 'folder_size_bytes{path="..."}'
+168h now 6h` or `last_over_time(folder_size_bytes[7h])` (scan metrics arrive
+only every few hours, so short windows miss them). Sizes are bytes: convert
+to GB (1e9) when you report them.
 
 ## Query notes
 

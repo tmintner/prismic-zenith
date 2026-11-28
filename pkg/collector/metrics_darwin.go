@@ -28,6 +28,10 @@ func CollectMetrics(database *db.VictoriaDB) error {
 		fmt.Printf("failed to collect process metrics: %v\n", err)
 	}
 
+	if err := collectDiskUsage(database); err != nil {
+		fmt.Printf("failed to collect disk usage: %v\n", err)
+	}
+
 	return nil
 }
 

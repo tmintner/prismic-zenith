@@ -18,6 +18,8 @@ cache/
 zenith.db
 zenith_rl.db
 zenith_srum_state.json
+zenith_disk_scan.json
+zenith_disk_scan.json.tmp
 vm-data/
 vlogs-data/
 

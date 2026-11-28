@@ -30,7 +30,16 @@ type Config struct {
 	LlamaCppBin     string `json:"llamacpp_bin"`
 	LlamaCppModel   string `json:"llamacpp_model"`
 	CollectInterval string `json:"collect_interval"`
-	GeminiAPIKey    string `json:"gemini_api_key"`
+
+	// Folder size scan (largest folders/files and cleanup candidates).
+	// DiskScanInterval is a duration such as "6h", or "off" to disable.
+	// An empty DiskScanPaths scans the user's home folder.
+	DiskScanInterval  string   `json:"disk_scan_interval"`
+	DiskScanPaths     []string `json:"disk_scan_paths"`
+	DiskScanDepth     int      `json:"disk_scan_depth"`
+	DiskScanTop       int      `json:"disk_scan_top"`
+	DiskScanMinFileMB int      `json:"disk_scan_min_file_mb"`
+	GeminiAPIKey      string   `json:"gemini_api_key"`
 
 	// Claude (Anthropic) provider settings, used when llm_provider is "claude".
 	ClaudeAPIKey          string `json:"claude_api_key"`
@@ -71,6 +80,11 @@ func LoadConfig(path string) (*Config, error) {
 		LlamaCppBin:     llamaBin,
 		LlamaCppModel:   "./models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
 		CollectInterval: "5m",
+
+		DiskScanInterval:  "6h",
+		DiskScanDepth:     3,
+		DiskScanTop:       100,
+		DiskScanMinFileMB: 256,
 
 		ClaudeModel:           "claude-sonnet-5-5",
 		ClaudeRefusalFallback: true,
