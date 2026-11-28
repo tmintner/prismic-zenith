@@ -6,7 +6,7 @@ Zenith is a cross-platform (macOS/Windows) AI agent that monitors your system an
 
 - **Continuous Monitoring**: Automatically collects system metrics and logs at configurable intervals (default: 5 minutes).
 - **Cross-Platform Support**:
-    - **macOS**: Native Unified Logging via CGO and `top` replacement using `gopsutil`.
+    - **macOS**: Unified Logging via `log show` and `top` replacement using `gopsutil`.
     - **Windows**: Native Event Logs (`EvtQuery`) and SRUM parsing using direct ESE database access.
 - **AI-Driven Analysis**: Translates natural language questions into MetricsQL (for metrics) or LogSQL (for logs) using Anthropic Claude, Google Gemini, Ollama, or a built-in `llama.cpp` integration.
 - **System Recommendations**: Proactively analyzes system health (CPU, Memory, error logs) to provide actionable optimization tips.
@@ -29,10 +29,7 @@ Zenith is a cross-platform (macOS/Windows) AI agent that monitors your system an
 ### 1. Prerequisites
 
 - **Go 1.25+**: Required for building from source.
-- **CGO**: Required for macOS builds to interface with the System Log API and the GUI's WebKit backend.
-
-> [!IMPORTANT]
-> macOS builds require `CGO_ENABLED=1` (default on native builds) to support unified logging and the webview GUI.
+- **C toolchain (GUI only)**: `zenith-gui` uses cgo for its WebKit/WebView2 window, so building it needs the Xcode command line tools on macOS (with the Xcode license accepted). The server and CLI are pure Go: the Makefile builds them with `CGO_ENABLED=0`, so they need only Go.
 - **VictoriaMetrics**: [Download](https://victoriametrics.com/limited-binaries/) or install via Homebrew: `brew install victoria-metrics`.
 - **VictoriaLogs**: [Download](https://docs.victoriametrics.com/victorialogs/) or install via Homebrew: `brew install victoria-logs`.
 - **Windows (GUI only)**: Edge WebView2 runtime — pre-installed on Windows 10 1803+ and Windows 11.
@@ -207,7 +204,19 @@ The repository ships a Claude Code skill in `.claude/skills/zenith/`. With the s
 /zenith snapshot
 ```
 
-The skill uses `.claude/skills/zenith/scripts/zenith.sh` (bash + curl), which you can also run yourself (`zenith.sh` with no arguments lists its commands). It reaches `http://localhost:8080` by default; set `ZENITH_SERVER` to read another machine. Because the server only accepts local requests by default, the simplest way to reach another machine is an SSH tunnel, which keeps that server local-only: run `ssh -L 8080:localhost:8080 windows11.local` and keep the default address. Alternatively, start that server with `listen_address` set to `0.0.0.0` and use `ZENITH_SERVER=http://windows11.local:8080`. To use the skill from any project, copy the `zenith` folder into `~/.claude/skills/` and keep using `ZENITH_SERVER` to pick the server.
+The skill uses `.claude/skills/zenith/scripts/zenith.sh` (bash + curl), which you can also run yourself (`zenith.sh` with no arguments lists its commands). It reaches `http://localhost:8080` by default; set `ZENITH_SERVER` to read another machine. Because the server only accepts local requests by default, the simplest way to reach another machine is an SSH tunnel, which keeps that server local-only: run `ssh -L 8080:localhost:8080 windows11.local` and keep the default address. Alternatively, start that server with `listen_address` set to `0.0.0.0` and use `ZENITH_SERVER=http://windows11.local:8080`.
+
+#### Installing the skill for all projects (Claude Code and the Claude Desktop Code tab)
+
+Inside this repository the skill is available automatically. To use it from any folder, install it as a personal skill. A symlink keeps it up to date when you `git pull`:
+
+```bash
+ln -s "$(pwd)/.claude/skills/zenith" ~/.claude/skills/zenith
+```
+
+Run that from the repository root (or copy the folder instead of linking it). Then start a new Claude Code session, or a new session in the Code tab of Claude Desktop, and ask about your machine or type `/zenith`. The skill uses `${CLAUDE_SKILL_DIR}` to find its script, so it works from any project.
+
+The skill must run where `zenith-server` runs, because the server only accepts local requests. That's why it works in Claude Code and the Desktop app's Code tab, but not as a skill uploaded to Claude's Chat tab or claude.ai: those run in Anthropic's cloud sandbox, which can't reach `localhost` on your machine.
 
 #### Windows & SRUM Examples
 Zenith on Windows collects historical data from the System Resource Usage Monitor (SRUM).

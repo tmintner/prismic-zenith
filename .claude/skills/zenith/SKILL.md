@@ -2,7 +2,7 @@
 name: zenith
 description: Investigate this machine's performance and health from the metrics and logs the Zenith server collects — CPU, memory, per-process usage, network, disk I/O, system logs and errors, and (on Windows) SRUM per-app history. Use when the user asks things like "why is my machine slow", "what used the most CPU/memory/network today", "any errors in the logs in the last hour", "what changed since this morning", or wants health recommendations.
 argument-hint: "<question about this machine> | snapshot"
-allowed-tools: Bash(.claude/skills/zenith/scripts/zenith.sh:*), Bash(bash .claude/skills/zenith/scripts/zenith.sh:*)
+allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/zenith.sh:*), Bash(bash ${CLAUDE_SKILL_DIR}/scripts/zenith.sh:*)
 ---
 
 # Zenith system telemetry
@@ -13,10 +13,10 @@ server's read-only `/data` API, and **you** do the analysis: write the
 MetricsQL/LogsQL, run it, look at the numbers, follow up, and explain. The
 server makes no LLM call for these requests.
 
-Run the helper from the repository root:
+Run the helper by its full path (it works from any folder):
 
 ```bash
-.claude/skills/zenith/scripts/zenith.sh <command> [args]
+${CLAUDE_SKILL_DIR}/scripts/zenith.sh <command> [args]
 ```
 
 | Command | Returns |
@@ -44,7 +44,8 @@ the request didn't look local: use `localhost` or `127.0.0.1` in the address.
 ## Workflow
 
 1. Run `health`. Exit code 2 means the server is not running: tell the user
-   and suggest `./bin/zenith-server` (after `make build-mac` if needed). Don't
+   and suggest starting `./bin/zenith-server` from the Zenith repository
+   (after `make build-mac` if needed). Don't
    start it yourself unless asked; it runs indefinitely, so if asked, run it
    in the background. The skill needs no LLM provider, so suggest
    `./bin/zenith-server -provider none` (or `"llm_provider": "none"`) to avoid
@@ -105,7 +106,7 @@ the request didn't look local: use `localhost` or `127.0.0.1` in the address.
 ## Examples
 
 ```bash
-Z=.claude/skills/zenith/scripts/zenith.sh
+Z=${CLAUDE_SKILL_DIR}/scripts/zenith.sh
 $Z metrics 'topk(5, max_over_time(process_cpu_pct[1h]))'
 $Z range 'cpu_usage_pct' 6h now 10m
 $Z metrics 'topk(10, avg_over_time(process_memory_mb{process_name=~"(?i).*chrome.*"}[1h]))'
