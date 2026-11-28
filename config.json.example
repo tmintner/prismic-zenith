@@ -18,5 +18,9 @@
     "llamacpp_bin": "llama-server",
     "llamacpp_model": "./models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
     "collect_interval": "5m",
-    "gemini_api_key": "YOUR_GEMINI_API_KEY_HERE"
+    "gemini_api_key": "YOUR_GEMINI_API_KEY_HERE",
+    "claude_api_key": "YOUR_ANTHROPIC_API_KEY_HERE",
+    "claude_model": "claude-sonnet-5-5",
+    "claude_base_url": "",
+    "claude_refusal_fallback": true
 }
