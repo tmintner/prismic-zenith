@@ -81,7 +81,7 @@ The LLM (`pkg/gemini`, `pkg/claude`, `pkg/ollama`, or `pkg/llamacpp`) translates
 ### Platform-Specific Details
 
 - **macOS**: `CGO_ENABLED=1` required. Process metrics filter to RSS > 50 MB to reduce noise.
-- **Windows**: SRUM collection uses `internal/go-ese-patched` (a local fork of `www.velocidex.com/golang/go-ese` via `go.mod` replace directive) to parse the ESE database format. The `SruDbIdMapTable` maps integer IDs to app paths and user SIDs. SRUM is collected hourly; live per-process disk I/O (`collectProcessIOMetrics`) is collected every 5 minutes via `GetProcessIoCounters`.
+- **Windows**: SRUM collection uses `internal/go-ese-patched` (a local fork of `www.velocidex.com/golang/go-ese` via `go.mod` replace directive) to parse the ESE database format. The `SruDbIdMapTable` maps integer IDs to app paths, service names and package names (IdType 0–2, UTF-16 strings) and user SIDs (IdType 3, binary). Platform-independent SRUM decoding lives in `pkg/collector/srum.go` (tested on any OS). SRUM rows are written with their own timestamps and the label `source="srum"` via `VictoriaDB.InsertMetricSamples` (batched); each row is about one hour of usage, so queries need `sum_over_time`. The newest ingested row time is kept in `zenith_srum_state.json`. SRUM is collected hourly; live per-process disk I/O (`collectProcessIOMetrics`) is collected every 5 minutes via `GetProcessIoCounters`.
 
 ### Configuration
 
