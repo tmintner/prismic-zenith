@@ -162,9 +162,10 @@ func cleanSQL(s string) string {
 
 	// 5. Strip any hallucinated time filters (e.g., AND timestamp > now - 24h)
 	if hasLog {
+		// Filters are uppercase because they are matched against strings.ToUpper(res).
 		timeFilters := []string{
-			"AND timestamp", "AND @timestamp", "AND _time",
-			"timestamp:", "@timestamp:", "_time:",
+			"AND TIMESTAMP", "AND @TIMESTAMP", "AND _TIME",
+			"TIMESTAMP:", "@TIMESTAMP:", "_TIME:",
 		}
 		for _, tf := range timeFilters {
 			if idx := strings.Index(strings.ToUpper(res), tf); idx != -1 {
