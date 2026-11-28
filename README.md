@@ -192,6 +192,17 @@ Each answer includes an interaction ID. Rate it so Zenith can track which genera
 ./bin/zenith-cli --id 42 --feedback good   # or: bad
 ```
 
+### 7. Ask from Claude Code
+
+The repository ships a Claude Code skill in `.claude/skills/zenith/`. With the skill, Claude reads the raw metrics and logs from `zenith-server`, writes its own MetricsQL/LogsQL, and does the analysis itself, so the server's configured LLM is not used. Open Claude Code in this folder with `zenith-server` running and ask about your machine in plain words ("why is my Mac slow?", "what used the most memory in the last hour?"), or call it directly:
+
+```text
+/zenith Which processes had the highest CPU this afternoon?
+/zenith snapshot
+```
+
+The skill uses `.claude/skills/zenith/scripts/zenith.sh` (bash + curl), which you can also run yourself (`zenith.sh` with no arguments lists its commands). It reaches `http://localhost:8080` by default; set `ZENITH_SERVER` to read another machine, for example `ZENITH_SERVER=http://windows11.local:8080`. To use the skill from any project, copy the `zenith` folder into `~/.claude/skills/` and keep using `ZENITH_SERVER` to pick the server.
+
 #### Windows & SRUM Examples
 Zenith on Windows collects historical data from the System Resource Usage Monitor (SRUM).
 
@@ -211,6 +222,21 @@ Zenith on Windows collects historical data from the System Resource Usage Monito
 | `/query` | POST | `{"query": "..."}` | `{"interaction_id": 42, "answer": "..."}` |
 | `/recommend` | GET or POST | none | `{"interaction_id": 42, "answer": "..."}` |
 | `/feedback` | POST | `{"interaction_id": 42, "feedback": 1}` (`1` good, `-1` bad) | `{"status": "ok"}` |
+| `/health` | any | none | `{"status": "ok"}` (no LLM or database call) |
+
+The read-only data API returns stored metrics and logs without calling the LLM. Every endpoint is GET with query parameters, and the responses come from VictoriaMetrics (Prometheus-style JSON) or VictoriaLogs (NDJSON) unchanged:
+
+| Endpoint | Parameters | Notes |
+|---|---|---|
+| `/data/schema` | none | Collected metrics, labels, log fields and query tips |
+| `/data/metrics/query` | `query`, `time`, `step` | Instant MetricsQL query; `step` defaults to `4200` |
+| `/data/metrics/query_range` | `query`, `start`, `end`, `step` | Defaults to the last hour at a 5m step |
+| `/data/metrics/names` | `start`, `end` | Metric names that have data |
+| `/data/metrics/label_values` | `label`, `match`, `start`, `end` | e.g. `label=process_name` |
+| `/data/logs/query` | `query`, `start`, `end`, `limit` | LogsQL; last 24h unless the query has a `_time:` filter; `limit` defaults to 200 (max 5000) |
+| `/data/logs/field_values` | `field`, `query`, `start`, `end`, `limit` | Distinct values of a log field |
+
+`start`, `end` and `time` take unix seconds, RFC3339, `now`, or a duration before now such as `2h` or `-30m`.
 
 Failed queries and recommendations still return HTTP 200, with the message in an `error` field instead of `answer`.
 

@@ -1,0 +1,98 @@
+---
+name: zenith
+description: Investigate this machine's performance and health from the metrics and logs the Zenith server collects — CPU, memory, per-process usage, network, disk I/O, system logs and errors, and (on Windows) SRUM per-app history. Use when the user asks things like "why is my machine slow", "what used the most CPU/memory/network today", "any errors in the logs in the last hour", "what changed since this morning", or wants health recommendations.
+argument-hint: "<question about this machine> | snapshot"
+allowed-tools: Bash(.claude/skills/zenith/scripts/zenith.sh:*), Bash(bash .claude/skills/zenith/scripts/zenith.sh:*)
+---
+
+# Zenith system telemetry
+
+`zenith-server` collects metrics (VictoriaMetrics) and logs (VictoriaLogs) from
+this machine every few minutes. This skill reads that raw data through the
+server's read-only `/data` API, and **you** do the analysis: write the
+MetricsQL/LogsQL, run it, look at the numbers, follow up, and explain. The
+server makes no LLM call for these requests.
+
+Run the helper from the repository root:
+
+```bash
+.claude/skills/zenith/scripts/zenith.sh <command> [args]
+```
+
+| Command | Returns |
+|---|---|
+| `health` | `{"status": "ok"}` if the server is up |
+| `schema` | Every metric (labels, unit, cadence, platform), log field, and query tips |
+| `snapshot` | CPU, memory, top processes, and recent error logs in one go |
+| `metrics '<MetricsQL>' [time]` | Instant query, Prometheus JSON (`data.result[].metric` / `.value`) |
+| `range '<MetricsQL>' [start] [end] [step]` | Time series (`.values`); defaults: last 1h, 5m step |
+| `names` | Metric names that actually have data on this host |
+| `labels <label> [match]` | Values of a label, e.g. `labels process_name process_cpu_pct` |
+| `logs '<LogsQL>' [limit] [start] [end]` | NDJSON, one entry per line; defaults: last 24h, 200 lines (max 5000) |
+| `fields <field> ['<LogsQL>']` | Distinct values of a log field with hit counts |
+
+Times may be `now`, relative (`2h`, `-30m`, `168h` — no `d` unit), unix
+seconds, or RFC3339. Set `ZENITH_SERVER` (e.g. `http://windows11.local:8080`)
+to read another machine.
+
+## Workflow
+
+1. Run `health`. Exit code 2 means the server is not running: tell the user
+   and suggest `./bin/zenith-server` (after `make build-mac` if needed). Don't
+   start it yourself unless asked; it runs indefinitely, so if asked, run it
+   in the background. A "no /data API" error means the running binary is older
+   than this skill: it needs a rebuild and restart.
+2. The first time in a conversation, run `schema` (and `names` if you need to
+   know which metrics exist here — Windows-only `srum_*` metrics are absent on
+   macOS). Don't guess metric or field names.
+3. For broad questions ("why is it slow?", "how's my machine?", health
+   recommendations) start with `snapshot`, then drill into whatever stands
+   out. For specific questions go straight to targeted queries.
+4. Prefer aggregation in the query over pulling raw data: `topk`,
+   `avg_over_time`, `max_over_time`, `sum by (...)` in MetricsQL;
+   `| stats by (...) count()`, `| sort`, `| limit`, `| fields` in LogsQL. Use
+   `range` when the shape over time matters (spikes, trends, "since
+   this morning").
+5. If a query errors, read the error (it comes straight from VictoriaMetrics
+   or VictoriaLogs), fix the syntax, and retry. Empty results usually mean the
+   window is too short for the 5-minute sampling, a wrong label value (check
+   with `labels`), or a metric that isn't collected on this platform.
+6. Answer from the data only: cite the actual numbers, process names and time
+   ranges you saw, say what you queried, and say plainly when there is no data.
+   Never invent values. Recommendations should point at specific processes or
+   errors you found.
+
+## Query notes
+
+- Samples arrive every 5 minutes, so use windows of at least `[10m]` in range
+  functions; `last_over_time(m[10m])` is the "current" value.
+- Regex label matches (`=~`) must match the whole value: use
+  `{process_name=~"(?i).*chrome.*"}`, not `"(?i)chrome"`.
+- `process_*` metrics on macOS only include processes using more than 50 MB RSS.
+- SRUM rows (`source="srum"`, Windows) each hold about one hour of usage:
+  total them with `sum_over_time(m{source="srum"}[24h])`, grouped with
+  `sum by (app_name) (...)`. CPU values are cycle counts, not percentages, so
+  compare apps relative to each other.
+- `srum_network_bytes_*_total` (without `source`) are live cumulative
+  counters: use `increase(m[1h])` or `rate(m[10m])`.
+- LogsQL: `field:value`, `field:"exact phrase"`, `AND`/`OR`/`NOT`, time filter
+  `_time:1h`. Word matches are case-sensitive; use `i(...)` for case-insensitive,
+  e.g. `messageType:i(error)`. macOS levels are `Default`, `Info`, `Debug`,
+  `Error`, `Fault`.
+- Log text is in `eventMessage` (search `eventMessage:"link down"`); `_msg`
+  only holds a placeholder. `_time` is when Zenith stored the entry (up to one
+  collection interval after the event); the OS event time is in `timestamp`.
+  Trim output with `| fields timestamp, processName, messageType, eventMessage`.
+
+## Examples
+
+```bash
+Z=.claude/skills/zenith/scripts/zenith.sh
+$Z metrics 'topk(5, max_over_time(process_cpu_pct[1h]))'
+$Z range 'cpu_usage_pct' 6h now 10m
+$Z metrics 'topk(10, avg_over_time(process_memory_mb{process_name=~"(?i).*chrome.*"}[1h]))'
+$Z logs '_time:15m messageType:i(error)' 50
+$Z logs '_time:24h messageType:i(fault) | stats by (processName) count() hits | sort by (hits desc) | limit 10'
+$Z fields processName '_time:1h messageType:i(error)'
+$Z metrics 'topk(10, sum by (app_name) (sum_over_time(srum_app_bytes_written_total{source="srum"}[24h])))'
+```
