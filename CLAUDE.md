@@ -67,7 +67,7 @@ Tests use `httptest.NewServer` to mock the VictoriaMetrics/VictoriaLogs HTTP API
 
 ### LLM Query Flow
 
-The LLM (`pkg/gemini` or `pkg/ollama`) translates a natural language query into a single line prefixed with either `METRIC:` or `LOG:`. The server strips the prefix and routes to `VictoriaDB.QueryMetrics()` or `VictoriaDB.QueryLogs()` accordingly. Failed queries are retried up to 3 times. All interactions are logged to `zenith_rl.db` (SQLite) for feedback tracking.
+The LLM (`pkg/gemini`, `pkg/claude`, `pkg/ollama`, or `pkg/llamacpp`) translates a natural language query into a single line prefixed with either `METRIC:` or `LOG:`. The server strips the prefix and routes to `VictoriaDB.QueryMetrics()` or `VictoriaDB.QueryLogs()` accordingly. Failed queries are retried up to 3 times. All interactions are logged to `zenith_rl.db` (SQLite) for feedback tracking.
 
 ### Key Packages
 
@@ -75,7 +75,7 @@ The LLM (`pkg/gemini` or `pkg/ollama`) translates a natural language query into 
 - **`pkg/db`** — `VictoriaDB` wraps VictoriaMetrics (`/api/v1/import/prometheus`, `/api/v1/query`) and VictoriaLogs (`/insert/jsonline`, `/select/logsql/query`). Metrics use Prometheus text format; logs use NDJSON. The query step is hardcoded to `4200` (70 min) to bridge the gap between 5-minute regular collection and 1-hour SRUM collection cycles.
 - **`pkg/collector`** — Platform-specific via Go build tags (`//go:build darwin` / `//go:build windows`). Implements `CollectLogs`, `CollectMetrics`, `CollectProcessMetrics`, and `CollectSrumHistoricalMetrics`. On macOS, logs come from `log show --style json`. On Windows, SRUM data is read from `C:\Windows\System32\sru\SRUDB.dat` by creating a VSS shadow copy (to bypass the DiagTrack lock), then parsing the ESE database format.
 - **`pkg/llm`** — `Provider` interface with three methods: `GenerateSQL`, `ExplainResults`, `GenerateRecommendations`.
-- **`pkg/gemini`** / **`pkg/ollama`** — Implement `llm.Provider`. Gemini uses `gemini-3-flash-preview`. The prompt engineering in `gemini/client.go` is critical — LLM rules define valid metric names, label conventions, and query syntax.
+- **`pkg/gemini`** / **`pkg/claude`** / **`pkg/ollama`** / **`pkg/llamacpp`** — Implement `llm.Provider`. Gemini uses `gemini-3-flash-preview`. Claude uses the official Anthropic Go SDK (`anthropic-sdk-go/v2`) and defaults to `claude-sonnet-5-5`. The prompt engineering in `gemini/client.go` is critical — LLM rules define valid metric names, label conventions, and query syntax.
 - **`pkg/rl`** — SQLite (`zenith_rl.db`) experience replay store. Every query/recommendation logs prompt, generated query, and result. Users can later submit feedback tied to an interaction ID.
 
 ### Platform-Specific Details
@@ -87,7 +87,8 @@ The LLM (`pkg/gemini` or `pkg/ollama`) translates a natural language query into 
 
 All settings live in `config.json` (see `config.json.example`). Key fields:
 
-- `llm_provider`: `"gemini"` or `"ollama"`
+- `llm_provider`: `"gemini"`, `"claude"`, `"ollama"`, or `"llamacpp"` (default)
+- `claude_api_key` / `claude_model` / `claude_base_url` / `claude_refusal_fallback`: Claude provider settings. `ANTHROPIC_API_KEY` env var (or `-claude-key` flag) takes precedence over `claude_api_key`. `claude_base_url` optionally points at a gateway; set `claude_refusal_fallback` to `false` if that endpoint rejects beta features.
 - `metrics_bin` / `logs_bin`: Paths to VictoriaMetrics and VictoriaLogs binaries
 - `collect_interval`: Duration string (e.g. `"5m"`)
 - `gemini_api_key`: Can also be set via `GEMINI_API_KEY` env var (takes precedence)

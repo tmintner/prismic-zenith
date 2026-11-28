@@ -20,6 +20,7 @@ import (
 	"zenith/pkg/collector"
 	"zenith/pkg/config"
 	"zenith/pkg/db"
+	"zenith/pkg/claude"
 	"zenith/pkg/gemini"
 	"zenith/pkg/llamacpp"
 	"zenith/pkg/llm"
@@ -83,13 +84,25 @@ func main() {
 		}
 	}
 
-	provider := flag.String("provider", cfg.LLMProvider, "LLM Provider (gemini, ollama, llamacpp)")
+	// Claude key: ANTHROPIC_API_KEY env var takes precedence over config.json.
+	defaultClaudeKey := os.Getenv("ANTHROPIC_API_KEY")
+	if defaultClaudeKey == "" {
+		defaultClaudeKey = cfg.ClaudeAPIKey
+	}
+
+	provider := flag.String("provider", cfg.LLMProvider, "LLM Provider (gemini, claude, ollama, llamacpp)")
 	modelName := flag.String("model", cfg.OllamaModel, "Model name for ollama local provider")
 	apiKey := flag.String("key", defaultKey, "Gemini API Key")
+	claudeKey := flag.String("claude-key", defaultClaudeKey, "Anthropic API Key for the claude provider")
+	claudeModel := flag.String("claude-model", cfg.ClaudeModel, "Claude model ID for the claude provider")
+	claudeBaseURL := flag.String("claude-base-url", cfg.ClaudeBaseURL, "Optional Anthropic API base URL override (e.g. a gateway)")
 	flag.Parse()
 
 	if *provider == "gemini" && *apiKey == "" {
 		log.Fatal("Gemini API key is required")
+	}
+	if *provider == "claude" && *claudeKey == "" && os.Getenv("ANTHROPIC_AUTH_TOKEN") == "" {
+		log.Fatal("Claude API key is required: set ANTHROPIC_API_KEY, claude_api_key in config.json, or -claude-key")
 	}
 
 	// Extract ports from URLs to start databases on the correct ports
@@ -124,6 +137,15 @@ func main() {
 		}
 		llmProvider = client
 		log.Println("Using Gemini Provider")
+	case "claude":
+		client := claude.NewClient(ctx, claude.Config{
+			APIKey:          *claudeKey,
+			BaseURL:         *claudeBaseURL,
+			Model:           *claudeModel,
+			RefusalFallback: cfg.ClaudeRefusalFallback,
+		})
+		llmProvider = client
+		log.Printf("Using Claude Provider (Model: %s)", client.Model())
 	case "ollama":
 		ollamaURL := fmt.Sprintf("http://%s:%d", cfg.OllamaHost, cfg.OllamaPort)
 		llmProvider = ollama.NewClient(ollamaURL, *modelName)

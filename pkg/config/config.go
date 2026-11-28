@@ -27,6 +27,12 @@ type Config struct {
 	LlamaCppModel   string `json:"llamacpp_model"`
 	CollectInterval string `json:"collect_interval"`
 	GeminiAPIKey    string `json:"gemini_api_key"`
+
+	// Claude (Anthropic) provider settings, used when llm_provider is "claude".
+	ClaudeAPIKey          string `json:"claude_api_key"`
+	ClaudeModel           string `json:"claude_model"`
+	ClaudeBaseURL         string `json:"claude_base_url"`
+	ClaudeRefusalFallback bool   `json:"claude_refusal_fallback"`
 }
 
 func LoadConfig(path string) (*Config, error) {
@@ -60,6 +66,9 @@ func LoadConfig(path string) (*Config, error) {
 		LlamaCppBin:     llamaBin,
 		LlamaCppModel:   "./models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
 		CollectInterval: "5m",
+
+		ClaudeModel:           "claude-sonnet-5-5",
+		ClaudeRefusalFallback: true,
 	}
 
 	file, err := os.Open(path)
