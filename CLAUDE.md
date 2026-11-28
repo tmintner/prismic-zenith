@@ -71,7 +71,7 @@ Tests use `httptest.NewServer` to mock the VictoriaMetrics/VictoriaLogs HTTP API
 
 `.claude/skills/zenith/` lets Claude Code investigate the machine using the `/data` API. Claude writes the MetricsQL/LogsQL and does the analysis itself, so the server's LLM isn't used. `SKILL.md` tells Claude when and how to use it; `scripts/zenith.sh` wraps the endpoints with curl (`health`, `schema`, `snapshot`, `metrics`, `range`, `names`, `labels`, `logs`, `fields`) and honors `ZENITH_SERVER` / `ZENITH_TIMEOUT`. `pkg/dataapi/schema.go` describes what the collectors write. Keep it, `SKILL.md` and the `snapshot` queries in sync when metrics or log fields change.
 
-Logs are stored without `_msg_field`/`_time_field`, so VictoriaLogs puts a placeholder in `_msg`, and `_time` holds the ingestion time. The message text is in `eventMessage` and the OS event time is in `timestamp`.
+`InsertLog`/`InsertLogs` post with `_msg_field=eventMessage&_time_field=timestamp`, so `_msg` holds the message text and `_time` the OS event time (VictoriaLogs consumes both source fields, so `eventMessage`/`timestamp` don't appear on new entries). Timestamps are normalized to RFC 3339 first; an unparseable one is cleared, so the entry gets the ingestion time instead of being dropped. Entries stored before this change still have a placeholder in `_msg`, the text in `eventMessage`, the ingestion time in `_time` and the OS time in `timestamp`. `QueryLogs` defaults to the last 24h through the `start` parameter (not by editing the query), so LogsQL with pipes works; a query with its own `_time:` filter keeps it.
 
 ### LLM Query Flow
 

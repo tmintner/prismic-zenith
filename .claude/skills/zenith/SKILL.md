@@ -79,10 +79,13 @@ to read another machine.
   `_time:1h`. Word matches are case-sensitive; use `i(...)` for case-insensitive,
   e.g. `messageType:i(error)`. macOS levels are `Default`, `Info`, `Debug`,
   `Error`, `Fault`.
-- Log text is in `eventMessage` (search `eventMessage:"link down"`); `_msg`
-  only holds a placeholder. `_time` is when Zenith stored the entry (up to one
-  collection interval after the event); the OS event time is in `timestamp`.
-  Trim output with `| fields timestamp, processName, messageType, eventMessage`.
+- Log text is in `_msg`, which plain filters search (`"link down"`,
+  `i(timeout)`), and `_time` is the OS event time. Trim output with
+  `| fields _time, processName, messageType, _msg`.
+- Entries stored before the ingestion fix have a `missing _msg field`
+  placeholder in `_msg`, the text in `eventMessage`, the ingestion time in
+  `_time` and the OS time in `timestamp`. If results look thin across older
+  data, also try `eventMessage:"..."`.
 
 ## Examples
 

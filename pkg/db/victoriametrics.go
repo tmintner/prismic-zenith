@@ -174,16 +174,43 @@ func (v *VictoriaDB) QueryMetrics(query string) (string, error) {
 	return out.String(), nil
 }
 
+// logsInsertPath is the VictoriaLogs JSON-lines endpoint. The parameters make
+// VictoriaLogs store LogEntry.EventMessage as _msg and parse LogEntry.Timestamp
+// as _time (both fields are consumed, so they no longer appear under their
+// original names). Without them _msg holds a "missing _msg field" placeholder
+// and _time is the ingestion time.
+const logsInsertPath = "/insert/jsonline?_msg_field=eventMessage&_time_field=timestamp"
+
+// logTimeLayouts are the timestamp formats the collectors produce: `log show
+// --style json` on macOS, and RFC 3339 (with 7 fractional digits) from the
+// Windows event log.
+var logTimeLayouts = []string{
+	"2006-01-02 15:04:05.999999999-0700",
+	time.RFC3339Nano,
+}
+
+// normalizeLogTimestamp converts a collector timestamp to RFC 3339. VictoriaLogs
+// drops a line whose _time field it cannot parse, so an unrecognized value is
+// cleared instead, which makes VictoriaLogs use the ingestion time.
+func normalizeLogTimestamp(ts string) string {
+	for _, layout := range logTimeLayouts {
+		if t, err := time.Parse(layout, ts); err == nil {
+			return t.UTC().Format(time.RFC3339Nano)
+		}
+	}
+	return ""
+}
+
 // InsertLog inserts a log entry into VictoriaLogs.
-func (v *VictoriaDB) InsertLog(entry interface{}) error {
+func (v *VictoriaDB) InsertLog(entry LogEntry) error {
+	entry.Timestamp = normalizeLogTimestamp(entry.Timestamp)
 	data, err := json.Marshal(entry)
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
 
-	// VictoriaLogs endpoint for JSON line insertion
-	resp, err := v.Client.Post(v.LogsURL+"/insert/jsonline", "application/json", bytes.NewBuffer(data))
+	resp, err := v.Client.Post(v.LogsURL+logsInsertPath, "application/json", bytes.NewBuffer(data))
 	if err != nil {
 		return err
 	}
@@ -201,6 +228,7 @@ func (v *VictoriaDB) InsertLog(entry interface{}) error {
 func (v *VictoriaDB) InsertLogs(entries []LogEntry) error {
 	var buf bytes.Buffer
 	for _, entry := range entries {
+		entry.Timestamp = normalizeLogTimestamp(entry.Timestamp)
 		data, err := json.Marshal(entry)
 		if err != nil {
 			return err
@@ -213,7 +241,7 @@ func (v *VictoriaDB) InsertLogs(entries []LogEntry) error {
 		return nil
 	}
 
-	resp, err := v.Client.Post(v.LogsURL+"/insert/jsonline", "application/json", &buf)
+	resp, err := v.Client.Post(v.LogsURL+logsInsertPath, "application/json", &buf)
 	if err != nil {
 		return err
 	}
@@ -234,12 +262,14 @@ func (v *VictoriaDB) QueryLogs(query string) (string, error) {
 	}
 	q := u.Query()
 
-	// VictoriaLogs defaults to the last 5 minutes if no time filter is provided.
-	// Since we actively strip LLM time filters, we must append a solid 24h default.
-	if query != "" && query != "*" {
-		query = fmt.Sprintf("(%s) AND _time:24h", query)
-	} else {
-		query = "_time:24h"
+	// Default to the last 24h. Passing it as the start parameter instead of
+	// editing the query keeps any LogsQL valid (top-level OR, "| pipes").
+	// A query with its own _time: filter is left to that filter.
+	if query == "" {
+		query = "*"
+	}
+	if !strings.Contains(query, "_time:") {
+		q.Set("start", time.Now().Add(-24*time.Hour).UTC().Format(time.RFC3339))
 	}
 
 	q.Set("query", query)

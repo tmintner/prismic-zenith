@@ -87,7 +87,7 @@ case "$cmd" in
     section "Error/fault log counts by process (1h)" get /data/logs/query query \
       '_time:1h (messageType:i(error) OR messageType:i(fault)) | stats by (processName) count() hits | sort by (hits desc) | limit 15'
     section "Latest error/fault log lines (1h)" get /data/logs/query query \
-      '_time:1h (messageType:i(error) OR messageType:i(fault)) | sort by (timestamp desc) | fields timestamp, processName, messageType, eventMessage' \
+      '_time:1h (messageType:i(error) OR messageType:i(fault)) | sort by (_time desc) | fields _time, processName, messageType, _msg' \
       limit 20
     ;;
   *) usage ;;

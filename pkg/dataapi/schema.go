@@ -42,14 +42,13 @@ var Schema = SchemaInfo{
 		{Name: "srum_app_duration_ms", Labels: []string{"app_name", "user_name"}, Unit: "milliseconds", Platforms: []string{"windows"}, Cadence: "collect_interval (5m)", Description: "Uptime of each live process."},
 	},
 	LogFields: []LogField{
-		{Name: "_time", Description: "Ingestion time (when Zenith stored the entry, within one collect_interval of the event). Used by _time: filters and start/end."},
-		{Name: "timestamp", Description: "Original event time as a string, as reported by the OS."},
+		{Name: "_time", Description: "Event time as reported by the OS. Used by _time: filters, start/end and sort by (_time desc). Entries stored before the ingestion fix have the ingestion time here and the OS time in a separate timestamp string field."},
 		{Name: "processName", Description: "Process that logged the event."},
 		{Name: "processID", Description: "Process ID."},
 		{Name: "subsystem", Description: "macOS subsystem, or the Windows event log/provider."},
 		{Name: "category", Description: "macOS category."},
-		{Name: "messageType", Description: "Level: Default, Info, Debug, Error, Fault (macOS); Error/Warning/Information (Windows)."},
-		{Name: "eventMessage", Description: "Message text. Search it with eventMessage:word or eventMessage:\"phrase\"; _msg only holds a placeholder."},
+		{Name: "messageType", Description: "Level: Default, Info, Debug, Error, Fault (macOS; signpost/activity events have none); critical, error, warning, info, debug (Windows)."},
+		{Name: "_msg", Description: "Message text. Plain word and phrase filters (error, \"link down\") search it. Entries stored before the ingestion fix have a \"missing _msg field\" placeholder here and the text in eventMessage; match both with (_msg:\"x\" OR eventMessage:\"x\")."},
 	},
 	Notes: []string{
 		"Metrics are sampled every collect_interval (default 5m), so use range functions over windows of at least 5m, e.g. avg_over_time(cpu_usage_pct[1h]), max_over_time(...), quantile_over_time(0.95, ...).",

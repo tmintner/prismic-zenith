@@ -471,7 +471,7 @@ func handleRecommend(w http.ResponseWriter, r *http.Request, database *db.Victor
 	}
 
 	// Recent Error Logs
-	errLogs, err := database.QueryLogs(`* | filter eventMessage: "error" OR messageType: "error" | limit 10`)
+	errLogs, err := database.QueryLogs(`* | filter _msg:i(error) OR messageType:i(error) OR messageType:i(fault) | limit 10`)
 	if err == nil {
 		systemDataBuilder.WriteString(fmt.Sprintf("Recent Error Logs:\n%s\n", errLogs))
 	}
