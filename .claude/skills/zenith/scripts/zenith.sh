@@ -12,6 +12,8 @@
 #   zenith.sh logs '<LogsQL>' [limit] [start] [end]      log query (default 24h, 200)
 #   zenith.sh fields <field> ['<LogsQL>']         values of a log field, with hit counts
 #   zenith.sh snapshot                            overview of current system health
+#   zenith.sh disk                                volumes + latest folder scan (largest
+#                                                 folders/files, cleanup candidates)
 #
 # Times: "now", relative like 2h / -30m / 168h, unix seconds, or RFC3339.
 # Server address: $ZENITH_SERVER (default http://localhost:8080). The server
@@ -24,7 +26,7 @@ SERVER="${SERVER%/}"
 case "$SERVER" in http://*|https://*) ;; *) SERVER="http://$SERVER" ;; esac
 TIMEOUT="${ZENITH_TIMEOUT:-60}"
 
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 
 fail_unreachable() {
   echo "zenith: cannot reach zenith-server at $SERVER" >&2
@@ -94,6 +96,15 @@ case "$cmd" in
     section "Latest error/fault log lines (1h)" get /data/logs/query query \
       '_time:1h (messageType:i(error) OR messageType:i(fault)) | sort by (_time desc) | fields _time, processName, messageType, _msg' \
       limit 20
+    ;;
+  disk)
+    echo "== Volumes (latest)"
+    get /data/metrics/query query \
+      'label_set(last_over_time(disk_used_bytes[10m]), "stat", "used") or label_set(last_over_time(disk_free_bytes[10m]), "stat", "free") or label_set(last_over_time(disk_total_bytes[10m]), "stat", "total")' \
+      || echo "(failed)"
+    echo
+    echo "== Latest folder scan"
+    get /data/disk/scan
     ;;
   *) usage ;;
 esac

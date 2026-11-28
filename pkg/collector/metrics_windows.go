@@ -38,6 +38,7 @@ func CollectMetrics(database *db.VictoriaDB) error {
 		{"Process", CollectProcessMetrics},
 		{"Network", collectNetworkMetrics},
 		{"ProcessIO", collectProcessIOMetrics},
+		{"Disk", collectDiskUsage},
 	}
 
 	results := make(chan result, len(collectors))

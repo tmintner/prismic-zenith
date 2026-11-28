@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,5 +186,23 @@ func TestBackendDownIsBadGateway(t *testing.T) {
 	defer srv.Close()
 	if resp, _ := get(t, srv, "/data/metrics/names", nil); resp.StatusCode != http.StatusBadGateway {
 		t.Errorf("status %d, want 502", resp.StatusCode)
+	}
+}
+
+func TestDiskScanEndpoint(t *testing.T) {
+	path := t.TempDir() + "/scan.json"
+	mux := http.NewServeMux()
+	RegisterDiskScan(mux, path)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	if resp, body := get(t, srv, "/data/disk/scan", nil); resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "no folder scan yet") {
+		t.Errorf("before scan: status %d body %q", resp.StatusCode, body)
+	}
+	if err := os.WriteFile(path, []byte(`{"roots":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if resp, body := get(t, srv, "/data/disk/scan", nil); resp.StatusCode != 200 || body != `{"roots":[]}` {
+		t.Errorf("after scan: status %d body %q", resp.StatusCode, body)
 	}
 }

@@ -53,6 +53,7 @@ func main() {
 	port := flag.Int("port", cfg.ServerPort, "HTTP server port")
 	listen := flag.String("listen", cfg.ListenAddress, "Interface for the server and its databases: 127.0.0.1 = this machine only, 0.0.0.0 = all interfaces")
 	collectInterval := flag.String("interval", cfg.CollectInterval, "Collection interval (e.g., 5m, 1h)")
+	diskScanInterval := flag.String("disk-scan-interval", cfg.DiskScanInterval, "Folder size scan interval (e.g., 6h), or off")
 	metricsURL := flag.String("metrics-url", fmt.Sprintf("http://%s:%d", cfg.MetricsHost, cfg.MetricsPort), "VictoriaMetrics URL")
 	logsURL := flag.String("logs-url", fmt.Sprintf("http://%s:%d", cfg.LogsHost, cfg.LogsPort), "VictoriaLogs URL")
 
@@ -198,6 +199,14 @@ func main() {
 
 	// Start Background Collection
 	go startScheduler(database, *collectInterval)
+	go startDiskScanner(database, *diskScanInterval, collector.ScanOptions{
+		Roots:        cfg.DiskScanPaths,
+		MaxDepth:     cfg.DiskScanDepth,
+		TopFolders:   cfg.DiskScanTop,
+		TopFiles:     50,
+		MinFileBytes: int64(cfg.DiskScanMinFileMB) << 20,
+		Timeout:      30 * time.Minute,
+	})
 
 	// Start HTTP Server
 	var handler http.Handler = http.DefaultServeMux
@@ -222,6 +231,7 @@ func main() {
 	})
 	http.HandleFunc("/health", handleHealth)
 	dataapi.Register(http.DefaultServeMux, database)
+	dataapi.RegisterDiskScan(http.DefaultServeMux, collector.DiskScanFile)
 
 	// Handle Graceful Shutdown
 	sigChan := make(chan os.Signal, 1)
@@ -346,6 +356,33 @@ func startScheduler(database *db.VictoriaDB, intervalStr string) {
 			log.Println("Running scheduled SRUM collection...")
 			runSRUMCollection(database)
 		}
+	}
+}
+
+// startDiskScanner runs the folder size scan now and then every interval.
+// Scans walk the whole home folder, so they run on their own goroutine and
+// far less often than regular collection.
+func startDiskScanner(database *db.VictoriaDB, intervalStr string, opts collector.ScanOptions) {
+	if strings.EqualFold(intervalStr, "off") || intervalStr == "0" || intervalStr == "" {
+		log.Println("Folder size scan disabled")
+		return
+	}
+	interval, err := time.ParseDuration(intervalStr)
+	if err != nil || interval < time.Minute {
+		log.Printf("Invalid disk_scan_interval %q, defaulting to 6h", intervalStr)
+		interval = 6 * time.Hour
+	}
+	for {
+		log.Println("Running folder size scan...")
+		r, err := collector.CollectFolderScan(database, opts, collector.DiskScanFile)
+		if err != nil {
+			log.Printf("Error storing folder scan: %v", err)
+		}
+		for _, root := range r.Roots {
+			log.Printf("Folder scan of %s: %.1f GB in %d files, %d unreadable folders (%.0fs)",
+				root.Path, float64(root.Bytes)/1e9, root.Files, root.Errors, r.DurationSeconds)
+		}
+		time.Sleep(interval)
 	}
 }
 
