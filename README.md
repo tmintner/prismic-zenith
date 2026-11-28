@@ -44,6 +44,7 @@ Create a `config.json` in the root directory. You can use `config.json.example` 
 ```json
 {
     "server_host": "localhost",
+    "listen_address": "127.0.0.1",
     "server_port": 8080,
     "metrics_host": "localhost",
     "metrics_port": 8428,
@@ -69,6 +70,8 @@ Create a `config.json` in the root directory. You can use `config.json.example` 
     "claude_refusal_fallback": true
 }
 ```
+
+`listen_address` sets which network interface `zenith-server` and the VictoriaMetrics/VictoriaLogs processes it starts listen on. The default, `127.0.0.1`, accepts requests from this machine only. The server also rejects requests whose `Host` header isn't `localhost` or a loopback IP, which stops a web page from reaching it through DNS rebinding. Set it to `0.0.0.0` (or pass `-listen 0.0.0.0`) to accept connections from other machines, for example to run the CLI or GUI against a Windows VM. Leaving `listen_address` out of `config.json` gives you the local-only default.
 
 > [!TIP]
 > If you set `"llm_provider": "llamacpp"` and leave the `llamacpp_model` field empty or pointing to a non-existent file, Zenith will automatically download the Qwen2.5-Coder-7B model on its first startup.
@@ -201,7 +204,7 @@ The repository ships a Claude Code skill in `.claude/skills/zenith/`. With the s
 /zenith snapshot
 ```
 
-The skill uses `.claude/skills/zenith/scripts/zenith.sh` (bash + curl), which you can also run yourself (`zenith.sh` with no arguments lists its commands). It reaches `http://localhost:8080` by default; set `ZENITH_SERVER` to read another machine, for example `ZENITH_SERVER=http://windows11.local:8080`. To use the skill from any project, copy the `zenith` folder into `~/.claude/skills/` and keep using `ZENITH_SERVER` to pick the server.
+The skill uses `.claude/skills/zenith/scripts/zenith.sh` (bash + curl), which you can also run yourself (`zenith.sh` with no arguments lists its commands). It reaches `http://localhost:8080` by default; set `ZENITH_SERVER` to read another machine. Because the server only accepts local requests by default, the simplest way to reach another machine is an SSH tunnel, which keeps that server local-only: run `ssh -L 8080:localhost:8080 windows11.local` and keep the default address. Alternatively, start that server with `listen_address` set to `0.0.0.0` and use `ZENITH_SERVER=http://windows11.local:8080`. To use the skill from any project, copy the `zenith` folder into `~/.claude/skills/` and keep using `ZENITH_SERVER` to pick the server.
 
 #### Windows & SRUM Examples
 Zenith on Windows collects historical data from the System Resource Usage Monitor (SRUM).
@@ -241,7 +244,7 @@ The read-only data API returns stored metrics and logs without calling the LLM. 
 Failed queries and recommendations still return HTTP 200, with the message in an `error` field instead of `answer`.
 
 > [!WARNING]
-> The server has no authentication and listens on all network interfaces. Anyone who can reach the port can query your system data and, with a cloud provider, use your API credit. Run it on a trusted network or block the port with a firewall.
+> The server has no authentication. By default it and its databases listen on `127.0.0.1` only. If you set `listen_address` to `0.0.0.0`, anyone who can reach the ports (8080, 8428, 9428) can read your system data and, with a cloud provider, use your API credit, so do that only on a trusted network or behind a firewall.
 
 ---
 
