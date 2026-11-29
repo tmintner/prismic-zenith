@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -334,28 +335,21 @@ func startScheduler(database *db.VictoriaDB, intervalStr string) {
 		interval = 5 * time.Minute
 	}
 
-	// Regular 5-minute ticker: logs, CPU, memory, process, network
-	regularTicker := time.NewTicker(interval)
-	defer regularTicker.Stop()
+	// One ticker for everything, SRUM included. SRUM reads SRUDB.dat
+	// incrementally (zenith_srum_state.json) and skips the copy when the file
+	// hasn't changed, so running it every interval picks up a flush within one
+	// interval instead of up to an hour later.
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 
-	// SRUM ticker: Windows only flushes SRUM every hour, so no point polling faster
-	srumTicker := time.NewTicker(60 * time.Minute)
-	defer srumTicker.Stop()
-
-	// Run both immediately on startup
 	log.Println("Running initial collection...")
 	runCollection(database, intervalStr)
 	go runSRUMCollection(database)
 
-	for {
-		select {
-		case <-regularTicker.C:
-			log.Println("Running scheduled collection...")
-			runCollection(database, intervalStr)
-		case <-srumTicker.C:
-			log.Println("Running scheduled SRUM collection...")
-			runSRUMCollection(database)
-		}
+	for range ticker.C {
+		log.Println("Running scheduled collection...")
+		runCollection(database, intervalStr)
+		go runSRUMCollection(database)
 	}
 }
 
@@ -399,11 +393,22 @@ func runCollection(database *db.VictoriaDB, duration string) {
 	log.Println("Finished collection.")
 }
 
+// srumRunning keeps SRUM runs from overlapping: a VSS copy and parse can
+// take longer than a short collect_interval.
+var srumRunning atomic.Bool
+
 func runSRUMCollection(database *db.VictoriaDB) {
+	if !srumRunning.CompareAndSwap(false, true) {
+		log.Println("SRUM collection still running, skipping this interval")
+		return
+	}
+	defer srumRunning.Store(false)
+	if err := collector.ProbeSrumRegistry(); err != nil {
+		log.Printf("Error probing SRUM registry: %v", err)
+	}
 	if err := collector.CollectSrumHistoricalMetrics(database); err != nil {
 		log.Printf("Error collecting SRUM historical metrics: %v", err)
 	}
-	log.Println("Finished SRUM collection.")
 }
 
 func handleQuery(w http.ResponseWriter, r *http.Request, database *db.VictoriaDB, client llm.Provider, rlDB *rl.DB) {

@@ -190,9 +190,13 @@ func buildSrumSamples(rows []srumUsage) []db.MetricSample {
 }
 
 // srumState remembers the newest SRUM row already ingested, so each run only
-// adds new rows and restarts don't write duplicates.
+// adds new rows and restarts don't write duplicates. LastRead and
+// LastFileModTime let a run skip the VSS copy when SRUDB.dat hasn't changed
+// (see srumDbNeedsRead).
 type srumState struct {
-	LastTimestamp time.Time `json:"last_timestamp"`
+	LastTimestamp   time.Time `json:"last_timestamp"`
+	LastRead        time.Time `json:"last_read,omitempty"`
+	LastFileModTime time.Time `json:"last_file_mod_time,omitempty"`
 }
 
 const srumStateFile = "zenith_srum_state.json"

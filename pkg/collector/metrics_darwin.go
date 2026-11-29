@@ -98,3 +98,8 @@ func CollectProcessMetrics(database *db.VictoriaDB) error {
 func CollectSrumHistoricalMetrics(database *db.VictoriaDB) error {
 	return nil
 }
+
+// ProbeSrumRegistry is a no-op on non-Windows platforms.
+func ProbeSrumRegistry() error {
+	return nil
+}
