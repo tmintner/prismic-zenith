@@ -206,6 +206,18 @@ func CollectSrumHistoricalMetrics(database *db.VictoriaDB) (err error) {
 		}
 	}()
 
+	// SRUDB.dat only gains rows when Windows flushes SRUM (about hourly), so
+	// skip the VSS copy when the live file hasn't changed since the last read.
+	state := loadSrumState(srumStateFile)
+	now := time.Now()
+	var modTime time.Time
+	if fi, statErr := os.Stat(srumDbPath); statErr == nil {
+		modTime = fi.ModTime()
+	}
+	if !srumDbNeedsRead(state, modTime, now) {
+		return nil
+	}
+
 	// 1. Copy SRUDB.dat to a temporary location because it's locked by the system
 	tempDir := os.TempDir()
 	destPath := filepath.Join(tempDir, "SRUDB_zenith_copy.dat")
@@ -305,8 +317,6 @@ func CollectSrumHistoricalMetrics(database *db.VictoriaDB) (err error) {
 	// 5. Read the whole Application Resource Usage table, keeping only rows
 	// newer than the last run. Each row covers one period (about an hour) and
 	// is stored at its own SRUM timestamp.
-	state := loadSrumState(srumStateFile)
-	now := time.Now()
 	usernames := make(map[string]string) // SID → account name cache
 
 	var rows []srumUsage
@@ -377,9 +387,11 @@ func CollectSrumHistoricalMetrics(database *db.VictoriaDB) (err error) {
 
 	if newest.After(state.LastTimestamp) {
 		state.LastTimestamp = newest
-		if err := saveSrumState(srumStateFile, state); err != nil {
-			fmt.Printf("srum warning: failed to save %s: %v\n", srumStateFile, err)
-		}
+	}
+	state.LastRead = now
+	state.LastFileModTime = modTime
+	if err := saveSrumState(srumStateFile, state); err != nil {
+		fmt.Printf("srum warning: failed to save %s: %v\n", srumStateFile, err)
 	}
 
 	return nil

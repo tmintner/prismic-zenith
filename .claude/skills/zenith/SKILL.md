@@ -120,7 +120,11 @@ to GB (1e9) when you report them.
 - SRUM rows (`source="srum"`, Windows) each hold about one hour of usage:
   total them with `sum_over_time(m{source="srum"}[24h])`, grouped with
   `sum by (app_name) (...)`. CPU values are cycle counts, not percentages, so
-  compare apps relative to each other.
+  compare apps relative to each other. Windows only writes SRUM rows when it
+  flushes (about hourly), so the latest hour isn't in SRUM yet: for "right now"
+  use the live `process_*` metrics, and the live `srum_app_bytes_*` counters
+  (no `source` label) with `increase(...[1h])`. Don't add those to SRUM sums;
+  they cover the same usage. There is no `source="srum_registry"` data.
 - `srum_network_bytes_*_total` (without `source`) are live cumulative
   counters: use `increase(m[1h])` or `rate(m[10m])`.
 - LogsQL: `field:value`, `field:"exact phrase"`, `AND`/`OR`/`NOT`, time filter

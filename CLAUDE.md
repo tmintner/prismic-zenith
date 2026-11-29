@@ -54,7 +54,7 @@ Tests use `httptest.NewServer` to mock the VictoriaMetrics/VictoriaLogs HTTP API
 
 ### Two Binaries
 
-- **`cmd/zenith-server`** — Background daemon. Starts VictoriaMetrics and VictoriaLogs as child processes, runs a scheduler that collects metrics/logs every 5 minutes (SRUM hourly on Windows), and exposes an HTTP API on port 8080.
+- **`cmd/zenith-server`** — Background daemon. Starts VictoriaMetrics and VictoriaLogs as child processes, runs a scheduler that collects metrics/logs every 5 minutes (SRUM too on Windows), and exposes an HTTP API on port 8080.
 - **`cmd/zenith-cli`** — Thin CLI client. Sends natural language queries to the server and prints results. Supports `recommend` and `--feedback` subcommands.
 
 ### HTTP API (zenith-server)
@@ -80,7 +80,7 @@ The LLM (`pkg/gemini`, `pkg/claude`, `pkg/ollama`, or `pkg/llamacpp`) translates
 ### Key Packages
 
 - **`pkg/config`** — Loads `config.json` with OS-aware defaults. Missing file is non-fatal; all fields have defaults.
-- **`pkg/db`** — `VictoriaDB` wraps VictoriaMetrics (`/api/v1/import/prometheus`, `/api/v1/query`) and VictoriaLogs (`/insert/jsonline`, `/select/logsql/query`). Metrics use Prometheus text format; logs use NDJSON. The query step is hardcoded to `4200` (70 min) to bridge the gap between 5-minute regular collection and 1-hour SRUM collection cycles.
+- **`pkg/db`** — `VictoriaDB` wraps VictoriaMetrics (`/api/v1/import/prometheus`, `/api/v1/query`) and VictoriaLogs (`/insert/jsonline`, `/select/logsql/query`). Metrics use Prometheus text format; logs use NDJSON. The query step is hardcoded to `4200` (70 min) to bridge the gap between 5-minute regular collection and the ~1-hour SRUM rows.
 - **`pkg/collector`** — Platform-specific via Go build tags (`//go:build darwin` / `//go:build windows`). Implements `CollectLogs`, `CollectMetrics`, `CollectProcessMetrics`, and `CollectSrumHistoricalMetrics`. On macOS, logs come from `log show --style json`. On Windows, SRUM data is read from `C:\Windows\System32\sru\SRUDB.dat` by creating a VSS shadow copy (to bypass the DiagTrack lock), then parsing the ESE database format.
 - **`pkg/llm`** — `Provider` interface with three methods: `GenerateSQL`, `ExplainResults`, `GenerateRecommendations`.
 - **`pkg/gemini`** / **`pkg/claude`** / **`pkg/ollama`** / **`pkg/llamacpp`** — Implement `llm.Provider`. Gemini uses `gemini-3-flash-preview`. Claude uses the official Anthropic Go SDK (`anthropic-sdk-go/v2`) and defaults to `claude-sonnet-5-5`. The prompt engineering in `gemini/client.go` is critical — LLM rules define valid metric names, label conventions, and query syntax.
@@ -89,7 +89,7 @@ The LLM (`pkg/gemini`, `pkg/claude`, `pkg/ollama`, or `pkg/llamacpp`) translates
 ### Platform-Specific Details
 
 - **macOS**: Process metrics filter to RSS > 50 MB to reduce noise.
-- **Windows**: SRUM collection uses `internal/go-ese-patched` (a local fork of `www.velocidex.com/golang/go-ese` via `go.mod` replace directive) to parse the ESE database format. The `SruDbIdMapTable` maps integer IDs to app paths, service names and package names (IdType 0–2, UTF-16 strings) and user SIDs (IdType 3, binary). Platform-independent SRUM decoding lives in `pkg/collector/srum.go` (tested on any OS). SRUM rows are written with their own timestamps and the label `source="srum"` via `VictoriaDB.InsertMetricSamples` (batched); each row is about one hour of usage, so queries need `sum_over_time`. The newest ingested row time is kept in `zenith_srum_state.json`. SRUM is collected hourly; live per-process disk I/O (`collectProcessIOMetrics`) is collected every 5 minutes via `GetProcessIoCounters`.
+- **Windows**: SRUM collection uses `internal/go-ese-patched` (a local fork of `www.velocidex.com/golang/go-ese` via `go.mod` replace directive) to parse the ESE database format. The `SruDbIdMapTable` maps integer IDs to app paths, service names and package names (IdType 0–2, UTF-16 strings) and user SIDs (IdType 3, binary). Platform-independent SRUM decoding lives in `pkg/collector/srum.go` (tested on any OS). SRUM rows are written with their own timestamps and the label `source="srum"` via `VictoriaDB.InsertMetricSamples` (batched); each row is about one hour of usage, so queries need `sum_over_time`. The newest ingested row time is kept in `zenith_srum_state.json`. SRUDB.dat is read every `collect_interval` (`runSRUMCollection`, never two at once); the state file also keeps `last_read`/`last_file_mod_time` so `srumDbNeedsRead` skips the VSS copy while the file is unchanged, with a full read at least hourly. Windows still only adds rows at its ~hourly flush. Pending SRUM data is not decoded from the registry (current Windows keeps it in memory and the old `SRUM\Extensions\{GUID}\RecordSets` cache has no public format, see `docs/srum-registry.md`); `ProbeSrumRegistry` (`srum_probe_windows.go`) only logs any RecordSets value names, types and sizes it finds. Live per-process disk I/O (`collectProcessIOMetrics`) is collected every 5 minutes via `GetProcessIoCounters`.
 
 ### Configuration
 
