@@ -7,7 +7,6 @@ require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.15.0
 	github.com/google/generative-ai-go v0.20.1
 	github.com/shirou/gopsutil/v4 v4.26.1
-	github.com/webview/webview_go v0.0.0-20240831120633-6173450d4dd6
 	golang.org/x/sys v0.40.0
 	google.golang.org/api v0.265.0
 	modernc.org/sqlite v1.46.1
