@@ -30,7 +30,7 @@ usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 
 fail_unreachable() {
   echo "zenith: cannot reach zenith-server at $SERVER" >&2
-  echo "zenith: start ./bin/zenith-server -provider none from the Zenith repo (or set ZENITH_SERVER)" >&2
+  echo "zenith: start ./bin/zenith-server from the Zenith repo (or set ZENITH_SERVER)" >&2
   exit 2
 }
 
