@@ -3,71 +3,47 @@
 package collector
 
 import (
-	"encoding/json"
+	"bytes"
 	"fmt"
 	"os/exec"
+	"strings"
 	"time"
 	"zenith/pkg/db"
 )
 
-// LogShowEntry represents the structure of the JSON output from `log show`
-type LogShowEntry struct {
-	Timestamp    string `json:"timestamp"`
-	ProcessID    int    `json:"processID"`
-	ProcessName  string `json:"processImagePath"`
-	Subsystem    string `json:"subsystem"`
-	Category     string `json:"category"`
-	LogLevel     string `json:"messageType"` // Default, Info, Debug, Error, Fault
-	EventMessage string `json:"eventMessage"`
-}
-
+// CollectLogs sends the last duration of macOS logs to VictoriaLogs. It
+// streams `log show --style ndjson` in batches (see streamLogShow) instead of
+// reading the whole output into memory.
 func CollectLogs(database *db.VictoriaDB, duration string) error {
 	dur, err := time.ParseDuration(duration)
 	if err != nil {
 		dur = 5 * time.Minute
 	}
-
-	// Calculate the last N minutes/hours for `log show`
-	// `log show` uses a specific format for --last
 	lastArg := fmt.Sprintf("%ds", int(dur.Seconds()))
 
-	cmd := exec.Command("log", "show", "--last", lastArg, "--style", "json")
-	output, err := cmd.Output()
+	cmd := exec.Command("log", "show", "--last", lastArg, "--style", "ndjson")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("failed to run log show: %v", err)
 	}
-
-	if len(output) == 0 {
-		return nil
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("failed to run log show: %v", err)
 	}
 
-	var rawEntries []LogShowEntry
-	if err := json.Unmarshal(output, &rawEntries); err != nil {
-		return fmt.Errorf("failed to parse log JSON: %v", err)
+	_, streamErr := streamLogShow(stdout, logBatchSize, database.InsertLogs)
+	if streamErr != nil {
+		// Stop log show so Wait doesn't block on a full pipe.
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return fmt.Errorf("failed to insert logs: %v", streamErr)
 	}
-
-	if len(rawEntries) == 0 {
-		return nil
-	}
-
-	var logs []db.LogEntry
-	for _, raw := range rawEntries {
-		logs = append(logs, db.LogEntry{
-			Timestamp:    raw.Timestamp,
-			ProcessID:    raw.ProcessID,
-			ProcessName:  raw.ProcessName,
-			Subsystem:    raw.Subsystem,
-			Category:     raw.Category,
-			LogLevel:     raw.LogLevel,
-			EventMessage: raw.EventMessage,
-		})
-	}
-
-	if len(logs) > 0 {
-		if err := database.InsertLogs(logs); err != nil {
-			return fmt.Errorf("failed to insert logs: %v", err)
+	if err := cmd.Wait(); err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return fmt.Errorf("failed to run log show: %v: %s", err, msg)
 		}
+		return fmt.Errorf("failed to run log show: %v", err)
 	}
-
 	return nil
 }
