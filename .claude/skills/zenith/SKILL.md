@@ -48,9 +48,10 @@ the request didn't look local: use `localhost` or `127.0.0.1` in the address.
    and suggest starting `./bin/zenith-server` from the Zenith repository
    (after `make build-mac` if needed). Don't
    start it yourself unless asked; it runs indefinitely, so if asked, run it
-   in the background. The skill needs no LLM provider, so suggest
-   `./bin/zenith-server -provider none` (or `"llm_provider": "none"`) to avoid
-   starting or downloading a local model. A "no /data API" error means the running binary is older
+   in the background. The skill needs no LLM provider, and the server
+   starts without one by default; if the user's `config.json` sets another
+   `llm_provider`, `-provider none` skips starting or downloading a local
+   model. A "no /data API" error means the running binary is older
    than this skill: it needs a rebuild and restart.
 2. The first time in a conversation, run `schema` (and `names` if you need to
    know which metrics exist here — Windows-only `srum_*` metrics are absent on

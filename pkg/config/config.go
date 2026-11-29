@@ -73,7 +73,7 @@ func LoadConfig(path string) (*Config, error) {
 		LogsBin:         logsBin,
 		MetricsData:     "./vm-data",
 		LogsData:        "./vlogs-data",
-		LLMProvider:     "llamacpp",
+		LLMProvider:     "none",
 		OllamaModel:     "qwen2.5-coder:7b",
 		LlamaCppHost:    "localhost",
 		LlamaCppPort:    8081,

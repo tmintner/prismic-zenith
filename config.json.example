@@ -12,7 +12,7 @@
     "logs_bin": "/opt/homebrew/bin/victoria-logs",
     "metrics_data": "./vm-data",
     "logs_data": "./vlogs-data",
-    "llm_provider": "llamacpp",
+    "llm_provider": "none",
     "ollama_model": "qwen2.5-coder:7b",
     "llamacpp_host": "localhost",
     "llamacpp_port": 8081,

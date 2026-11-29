@@ -53,7 +53,7 @@ Create a `config.json` in the root directory. You can use `config.json.example` 
     "logs_bin": "/opt/homebrew/bin/victoria-logs",
     "metrics_data": "./vm-data",
     "logs_data": "./vlogs-data",
-    "llm_provider": "llamacpp",
+    "llm_provider": "none",
     "ollama_model": "qwen2.5-coder:7b",
     "llamacpp_host": "localhost",
     "llamacpp_port": 8081,
@@ -78,15 +78,15 @@ Create a `config.json` in the root directory. You can use `config.json.example` 
 
 #### Choosing an LLM Provider
 
-Set `llm_provider` in `config.json`, or override it at startup with `./bin/zenith-server -provider <name>`.
+By default the server runs without an LLM (`none`), which is all the Claude Code skill needs. To use the CLI's questions, `recommend` or the GUI's chat, set `llm_provider` in `config.json`, or override it at startup with `./bin/zenith-server -provider <name>`.
 
 | Provider | `llm_provider` | Runs | Key settings |
 |---|---|---|---|
-| llama.cpp (default) | `llamacpp` | Locally; the server starts `llama-server` itself | `llamacpp_bin`, `llamacpp_model`, `llamacpp_host`, `llamacpp_port` |
+| llama.cpp | `llamacpp` | Locally; the server starts `llama-server` itself | `llamacpp_bin`, `llamacpp_model`, `llamacpp_host`, `llamacpp_port` |
 | Ollama | `ollama` | Locally, against an Ollama instance you run | `ollama_host`, `ollama_port`, `ollama_model` |
 | Google Gemini | `gemini` | Cloud (`gemini-3-flash-preview`) | `gemini_api_key` or `GEMINI_API_KEY` |
 | Anthropic Claude | `claude` | Cloud (defaults to Claude Sonnet, `claude-sonnet-5-5`) | `claude_api_key` or `ANTHROPIC_API_KEY`, `claude_model`, `claude_base_url`, `claude_refusal_fallback` |
-| None | `none` | No LLM. Collection, `/health`, `/feedback` and the `/data` API still work; `/query` and `/recommend` return HTTP 503 | — |
+| None (default) | `none` | No LLM. Collection, `/health`, `/feedback` and the `/data` API still work; `/query` and `/recommend` return HTTP 503 | — |
 
 **Claude settings:**
 - `claude_api_key`: your Anthropic API key. `ANTHROPIC_API_KEY` or the `-claude-key` flag override it. The server will not start with the `claude` provider unless a key is set.
@@ -96,7 +96,7 @@ Set `llm_provider` in `config.json`, or override it at startup with `./bin/zenit
 
 With a cloud provider, your questions and the metrics and log data needed to answer them are sent to that provider. Use `llamacpp` or `ollama` to keep everything on your machine.
 
-If you only use the Claude Code skill, choose `none`. The skill does its own analysis, so the server doesn't need to download a model, run `llama-server`, or hold an API key. The CLI's questions and `recommend`, and the GUI's chat, need a provider.
+If you only use the Claude Code skill, keep the default `none`. The skill does its own analysis, so the server doesn't need to download a model, run `llama-server`, or hold an API key. The CLI's questions and `recommend`, and the GUI's chat, need a provider.
 
 ### 3. Build from Source
 
@@ -197,7 +197,7 @@ Each answer includes an interaction ID. Rate it so Zenith can track which genera
 
 ### 7. Ask from Claude Code
 
-The repository ships a Claude Code skill in `.claude/skills/zenith/`. With the skill, Claude reads the raw metrics and logs from `zenith-server`, writes its own MetricsQL/LogsQL, and does the analysis itself, so the server's configured LLM is not used, and you can run the server with no LLM at all (`./bin/zenith-server -provider none`, or `"llm_provider": "none"`). Open Claude Code in this folder with `zenith-server` running and ask about your machine in plain words ("why is my Mac slow?", "what used the most memory in the last hour?"), or call it directly:
+The repository ships a Claude Code skill in `.claude/skills/zenith/`. With the skill, Claude reads the raw metrics and logs from `zenith-server`, writes its own MetricsQL/LogsQL, and does the analysis itself, so the server's configured LLM is not used, and the server's default of no LLM (`"llm_provider": "none"`) is enough. Open Claude Code in this folder with `zenith-server` running and ask about your machine in plain words ("why is my Mac slow?", "what used the most memory in the last hour?"), or call it directly:
 
 ```text
 /zenith Which processes had the highest CPU this afternoon?
