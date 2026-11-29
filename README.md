@@ -12,15 +12,13 @@ Zenith is a cross-platform (macOS/Windows) AI agent that monitors your system an
 - **System Recommendations**: Proactively analyzes system health (CPU, Memory, error logs) to provide actionable optimization tips.
 - **High-Performance Storage**: Uses **VictoriaMetrics** for metrics and **VictoriaLogs** for log entries.
 - **Zero-Setup AI**: The `llama.cpp` provider automatically downloads a default model (Qwen2.5-Coder-7B) on first run if you don't provide your own, allowing for immediate offline analysis without complex setup.
-- **Desktop GUI**: Native webview window with live CPU/memory gauges, top-process tables, and an AI chat interface.
 - **Configurable**: Fully manageable via `config.json` or environment variables.
 
 ## Components
 
 1.  **Zenith Server (`zenith-server`)**: The background daemon responsible for data collection and exposing the query API.
 2.  **Zenith CLI (`zenith-cli`)**: A command-line tool to query the system state.
-3.  **Zenith GUI (`zenith-gui`)**: A desktop application with a live dashboard and AI chat interface.
-4.  **VictoriaMetrics & VictoriaLogs**: The backend databases for storing system data.
+3.  **VictoriaMetrics & VictoriaLogs**: The backend databases for storing system data.
 
 ---
 
@@ -29,10 +27,9 @@ Zenith is a cross-platform (macOS/Windows) AI agent that monitors your system an
 ### 1. Prerequisites
 
 - **Go 1.25+**: Required for building from source.
-- **C toolchain (GUI only)**: `zenith-gui` uses cgo for its WebKit/WebView2 window, so building it needs the Xcode command line tools on macOS (with the Xcode license accepted). The server and CLI are pure Go: the Makefile builds them with `CGO_ENABLED=0`, so they need only Go.
+- No C toolchain is needed: the server and CLI are pure Go, and the Makefile builds them with `CGO_ENABLED=0`.
 - **VictoriaMetrics**: [Download](https://victoriametrics.com/limited-binaries/) or install via Homebrew: `brew install victoria-metrics`.
 - **VictoriaLogs**: [Download](https://docs.victoriametrics.com/victorialogs/) or install via Homebrew: `brew install victoria-logs`.
-- **Windows (GUI only)**: Edge WebView2 runtime — pre-installed on Windows 10 1803+ and Windows 11.
 
 ### 2. Configuration
 
@@ -68,7 +65,7 @@ Create a `config.json` in the root directory. You can use `config.json.example` 
 }
 ```
 
-`listen_address` sets which network interface `zenith-server` and the VictoriaMetrics/VictoriaLogs processes it starts listen on. The default, `127.0.0.1`, accepts requests from this machine only. The server also rejects requests whose `Host` header isn't `localhost` or a loopback IP, which stops a web page from reaching it through DNS rebinding. Set it to `0.0.0.0` (or pass `-listen 0.0.0.0`) to accept connections from other machines, for example to run the CLI or GUI against a Windows VM. Leaving `listen_address` out of `config.json` gives you the local-only default.
+`listen_address` sets which network interface `zenith-server` and the VictoriaMetrics/VictoriaLogs processes it starts listen on. The default, `127.0.0.1`, accepts requests from this machine only. The server also rejects requests whose `Host` header isn't `localhost` or a loopback IP, which stops a web page from reaching it through DNS rebinding. Set it to `0.0.0.0` (or pass `-listen 0.0.0.0`) to accept connections from other machines, for example to run the CLI against a Windows VM. Leaving `listen_address` out of `config.json` gives you the local-only default.
 
 > [!TIP]
 > If you set `"llm_provider": "llamacpp"` and leave the `llamacpp_model` field empty or pointing to a non-existent file, Zenith will automatically download the Qwen2.5-Coder-7B model on its first startup.
@@ -78,7 +75,7 @@ Create a `config.json` in the root directory. You can use `config.json.example` 
 
 #### Choosing an LLM Provider
 
-By default the server runs without an LLM (`none`), which is all the Claude Code skill needs. To use the CLI's questions, `recommend` or the GUI's chat, set `llm_provider` in `config.json`, or override it at startup with `./bin/zenith-server -provider <name>`.
+By default the server runs without an LLM (`none`), which is all the Claude Code skill needs. To use the CLI's questions or `recommend`, set `llm_provider` in `config.json`, or override it at startup with `./bin/zenith-server -provider <name>`.
 
 | Provider | `llm_provider` | Runs | Key settings |
 |---|---|---|---|
@@ -96,23 +93,22 @@ By default the server runs without an LLM (`none`), which is all the Claude Code
 
 With a cloud provider, your questions and the metrics and log data needed to answer them are sent to that provider. Use `llamacpp` or `ollama` to keep everything on your machine.
 
-If you only use the Claude Code skill, keep the default `none`. The skill does its own analysis, so the server doesn't need to download a model, run `llama-server`, or hold an API key. The CLI's questions and `recommend`, and the GUI's chat, need a provider.
+If you only use the Claude Code skill, keep the default `none`. The skill does its own analysis, so the server doesn't need to download a model, run `llama-server`, or hold an API key. The CLI's questions and `recommend` need a provider.
 
 ### 3. Build from Source
 
 Using the provided Makefile is the easiest way to build for your platform:
 
 ```bash
-# Build all three binaries for macOS (server, CLI, GUI)
+# Build both binaries for macOS (server and CLI)
 make build-mac
 
-# Build all three binaries for Windows
+# Build both binaries for Windows
 make build-windows
 
 # Build individual targets
 make build-server-mac
 make build-cli-mac
-make build-gui-mac
 ```
 
 Binaries are written to `bin/`.
@@ -144,20 +140,7 @@ victoria-logs -storageDataPath ./vlogs-data -httpListenAddr :9428
 
 Many settings can also be overridden with flags (e.g. `-port`, `-interval`, `-provider`, `-claude-model`); run `./bin/zenith-server -h` for the full list.
 
-### 3. Open the GUI
-
-```bash
-./bin/zenith-gui
-```
-
-The window shows:
-- **Live dashboard** — CPU and memory gauges updated every 10 seconds, plus top-5 processes by CPU and memory.
-- **AI chat** — type any natural language question and press Send. Thumbs-up/down buttons on each response send feedback back to the server.
-- **Recommendations** — click the Recommend button for a proactive health analysis.
-
-The GUI requires `zenith-server` to be running first. If the server is unreachable, it displays a connection error in the chat area rather than crashing.
-
-### 4. Query via CLI
+### 3. Query via CLI
 
 Use the CLI to ask questions about your system.
 
@@ -172,7 +155,7 @@ Use the CLI to ask questions about your system.
 ./bin/zenith-cli http://192.168.1.5:8080 recommend
 ```
 
-### 5. System Recommendations
+### 4. System Recommendations
 
 Zenith can proactively analyze your system's metrics and logs to provide recommendations.
 
@@ -187,7 +170,7 @@ Zenith can proactively analyze your system's metrics and logs to provide recomme
 > 2. **Memory Pressure**: Global memory usage is at 85%. You may experience slowdowns.
 > 3. **Error Alerts**: Found 3 Disk I/O errors in the last hour. A hardware check is recommended.
 
-### 6. Feedback
+### 5. Feedback
 
 Each answer includes an interaction ID. Rate it so Zenith can track which generated queries worked:
 
@@ -195,7 +178,7 @@ Each answer includes an interaction ID. Rate it so Zenith can track which genera
 ./bin/zenith-cli --id 42 --feedback good   # or: bad
 ```
 
-### 7. Ask from Claude Code
+### 6. Ask from Claude Code
 
 The repository ships a Claude Code skill in `.claude/skills/zenith/`. With the skill, Claude reads the raw metrics and logs from `zenith-server`, writes its own MetricsQL/LogsQL, and does the analysis itself, so the server's configured LLM is not used, and the server's default of no LLM (`"llm_provider": "none"`) is enough. Open Claude Code in this folder with `zenith-server` running and ask about your machine in plain words ("why is my Mac slow?", "what used the most memory in the last hour?"), or call it directly:
 
@@ -230,7 +213,7 @@ Zenith on Windows collects historical data from the System Resource Usage Monito
 
 ## HTTP API
 
-`zenith-cli` and `zenith-gui` talk to `zenith-server` over HTTP with JSON bodies (default port 8080):
+`zenith-cli` talks to `zenith-server` over HTTP with JSON bodies (default port 8080):
 
 | Endpoint | Method | Request | Response |
 |---|---|---|---|
