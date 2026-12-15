@@ -180,24 +180,24 @@ Each answer includes an interaction ID. Rate it so Zenith can track which genera
 
 ### 6. Ask from Claude Code
 
-The repository ships a Claude Code skill in `.claude/skills/zenith/`. With the skill, Claude reads the raw metrics and logs from `zenith-server`, writes its own MetricsQL/LogsQL, and does the analysis itself, so the server's configured LLM is not used, and the server's default of no LLM (`"llm_provider": "none"`) is enough. Open Claude Code in this folder with `zenith-server` running and ask about your machine in plain words ("why is my Mac slow?", "what used the most memory in the last hour?"), or call it directly:
+The repository ships a Claude Code plugin in `plugin/`, holding the `zenith` skill (`plugin/skills/zenith/`; `.claude/skills/zenith` links to it so the skill also loads when you open Claude Code in this folder). With the skill, Claude reads the raw metrics and logs from `zenith-server`, writes its own MetricsQL/LogsQL, and does the analysis itself, so the server's configured LLM is not used, and the server's default of no LLM (`"llm_provider": "none"`) is enough. Open Claude Code in this folder with `zenith-server` running and ask about your machine in plain words ("why is my Mac slow?", "what used the most memory in the last hour?"), or call it directly:
 
 ```text
 /zenith Which processes had the highest CPU this afternoon?
 /zenith snapshot
 ```
 
-The skill uses `.claude/skills/zenith/scripts/zenith.sh` (bash + curl), which you can also run yourself (`zenith.sh` with no arguments lists its commands). It reaches `http://localhost:8080` by default; set `ZENITH_SERVER` to read another machine. Because the server only accepts local requests by default, the simplest way to reach another machine is an SSH tunnel, which keeps that server local-only: run `ssh -L 8080:localhost:8080 windows11.local` and keep the default address. Alternatively, start that server with `listen_address` set to `0.0.0.0` and use `ZENITH_SERVER=http://windows11.local:8080`.
+The skill uses `plugin/skills/zenith/scripts/zenith.sh` (bash + curl), which you can also run yourself (`zenith.sh` with no arguments lists its commands). It reaches `http://localhost:8080` by default; set `ZENITH_SERVER` to read another machine. Because the server only accepts local requests by default, the simplest way to reach another machine is an SSH tunnel, which keeps that server local-only: run `ssh -L 8080:localhost:8080 windows11.local` and keep the default address. Alternatively, start that server with `listen_address` set to `0.0.0.0` and use `ZENITH_SERVER=http://windows11.local:8080`.
 
 #### Installing the skill for all projects (Claude Code and the Claude Desktop Code tab)
 
-Inside this repository the skill is available automatically. To use it from any folder, install it as a personal skill. A symlink keeps it up to date when you `git pull`:
+Inside this repository the skill is available automatically. To use it from any folder, load the plugin for a session with `claude --plugin-dir ./plugin` (run from the repository root), or install the skill as a personal skill. A symlink keeps it up to date when you `git pull`:
 
 ```bash
-ln -s "$(pwd)/.claude/skills/zenith" ~/.claude/skills/zenith
+ln -s "$(pwd)/plugin/skills/zenith" ~/.claude/skills/zenith
 ```
 
-Run that from the repository root (or copy the folder instead of linking it). Then start a new Claude Code session, or a new session in the Code tab of Claude Desktop, and ask about your machine or type `/zenith`. The skill uses `${CLAUDE_SKILL_DIR}` to find its script, so it works from any project.
+Run that from the repository root (or copy the folder instead of linking it). Check the plugin's structure with `claude plugin validate ./plugin`; `plugin/README.md` describes it for users of the plugin. Then start a new Claude Code session, or a new session in the Code tab of Claude Desktop, and ask about your machine or type `/zenith`. The skill uses `${CLAUDE_SKILL_DIR}` to find its script, so it works from any project.
 
 The skill must run where `zenith-server` runs, because the server only accepts local requests. That's why it works in Claude Code and the Desktop app's Code tab, but not as a skill uploaded to Claude's Chat tab or claude.ai: those run in Anthropic's cloud sandbox, which can't reach `localhost` on your machine.
 

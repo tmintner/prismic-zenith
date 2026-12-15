@@ -44,9 +44,15 @@ the request didn't look local: use `localhost` or `127.0.0.1` in the address.
 
 ## Workflow
 
-1. Run `health`. Exit code 2 means the server is not running: tell the user
-   and suggest starting `./bin/zenith-server` from the Zenith repository
-   (after `make build-mac` if needed). Don't
+1. Run `health`. Exit code 2 means the server is not running or not
+   installed: tell the user. Zenith needs `zenith-server` running on this
+   same machine. It is built from https://github.com/tmintner/prismic-zenith
+   (`make build-mac` or `make build-windows`, then `./bin/zenith-server`;
+   the README there has the full setup). If you are running in a cloud
+   environment rather than on the user's own computer (for example a
+   claude.ai chat), `localhost` is not their machine: say that Zenith only
+   works in Claude Code on the computer that runs `zenith-server`, and stop.
+   Don't
    start it yourself unless asked; it runs indefinitely, so if asked, run it
    in the background. The skill needs no LLM provider, and the server
    starts without one by default; if the user's `config.json` sets another
