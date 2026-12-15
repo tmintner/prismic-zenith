@@ -3,8 +3,6 @@ BINARY_NAME=zenith
 CLI_BINARY_NAME=zenith-cli
 SERVER_BINARY_NAME=zenith-server
 OUT_DIR=bin
-API_KEY?=$(GEMINI_API_KEY)
-LDFLAGS=-ldflags "-X main.DefaultAPIKey=$(API_KEY)"
 
 # The server and CLI are pure Go (the SQLite driver is modernc.org/sqlite and
 # macOS logs come from running `log show`), so they build without cgo: no
@@ -25,12 +23,12 @@ build-windows: build-server-windows build-cli-windows
 build-server-mac:
 	@echo "Building Zenith Server for macOS..."
 	@mkdir -p $(OUT_DIR)
-	$(NOCGO) go build $(LDFLAGS) -o $(OUT_DIR)/$(SERVER_BINARY_NAME) ./cmd/zenith-server
+	$(NOCGO) go build -o $(OUT_DIR)/$(SERVER_BINARY_NAME) ./cmd/zenith-server
 
 build-server-windows:
 	@echo "Building Zenith Server for Windows..."
 	@mkdir -p $(OUT_DIR)
-	$(NOCGO) GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o $(OUT_DIR)/$(SERVER_BINARY_NAME).exe ./cmd/zenith-server
+	$(NOCGO) GOOS=windows GOARCH=amd64 go build -o $(OUT_DIR)/$(SERVER_BINARY_NAME).exe ./cmd/zenith-server
 
 # CLI Builds
 build-cli-mac:

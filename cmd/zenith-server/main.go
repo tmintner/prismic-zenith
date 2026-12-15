@@ -42,8 +42,6 @@ type QueryResponse struct {
 	Error         string `json:"error,omitempty"`
 }
 
-var DefaultAPIKey string
-
 func main() {
 	// Load config first
 	cfg, err := config.LoadConfig("config.json")
@@ -81,13 +79,11 @@ func main() {
 	llamaBin := flag.String("llama-bin", defaultLlamaBin, "Path to llama-server binary")
 	llamaModel := flag.String("llama-model", cfg.LlamaCppModel, "Path to downloaded .gguf model for llama.cpp")
 
-	envKey := os.Getenv("GEMINI_API_KEY")
-	defaultKey := envKey
+	// Gemini key: GEMINI_API_KEY env var takes precedence over config.json.
+	// No key is ever compiled into the binary.
+	defaultKey := os.Getenv("GEMINI_API_KEY")
 	if defaultKey == "" {
 		defaultKey = cfg.GeminiAPIKey
-		if defaultKey == "" {
-			defaultKey = DefaultAPIKey
-		}
 	}
 
 	// Claude key: ANTHROPIC_API_KEY env var takes precedence over config.json.
