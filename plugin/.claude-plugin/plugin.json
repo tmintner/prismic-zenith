@@ -1,0 +1,13 @@
+{
+  "name": "prismic-zenith",
+  "displayName": "Prismic Zenith",
+  "version": "0.1.0",
+  "description": "Ask Claude about your Mac or Windows PC's CPU, memory, processes, disk space and system logs, using data that zenith-server collects locally.",
+  "author": {
+    "name": "Tim Mintner"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/tmintner/prismic-zenith",
+  "repository": "https://github.com/tmintner/prismic-zenith",
+  "keywords": ["telemetry", "performance", "macos", "windows", "logs", "disk-space"]
+}
