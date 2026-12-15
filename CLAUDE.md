@@ -19,7 +19,7 @@ make build-cli-mac
 make clean
 ```
 
-The server and CLI are pure Go (`modernc.org/sqlite`, macOS logs via `log show`), and the Makefile builds them with `CGO_ENABLED=0`, so they need no C toolchain. Keep them free of cgo dependencies. Tests run without cgo too: `CGO_ENABLED=0 go test ./...`. The `GEMINI_API_KEY` env var or Makefile variable is baked into the binary via `-ldflags`.
+The server and CLI are pure Go (`modernc.org/sqlite`, macOS logs via `log show`), and the Makefile builds them with `CGO_ENABLED=0`, so they need no C toolchain. Keep them free of cgo dependencies. Tests run without cgo too: `CGO_ENABLED=0 go test ./...`. Never compile an API key into a binary: provider keys come only from `config.json` or environment variables at runtime.
 
 ## Running Tests
 
