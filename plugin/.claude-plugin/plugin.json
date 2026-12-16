@@ -1,13 +1,13 @@
 {
   "name": "stethos",
   "displayName": "Stethos",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Ask Claude about your Mac or Windows PC's CPU, memory, processes, disk space and system logs, read live from the OS and from the history the stethos server records locally.",
   "author": {
     "name": "Tim Mintner"
   },
   "license": "MIT",
-  "homepage": "https://github.com/tmintner/prismic-zenith",
-  "repository": "https://github.com/tmintner/prismic-zenith",
+  "homepage": "https://github.com/tmintner/stethos",
+  "repository": "https://github.com/tmintner/stethos",
   "keywords": ["telemetry", "performance", "macos", "windows", "logs", "disk-space"]
 }

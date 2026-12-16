@@ -36,7 +36,7 @@ usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 
 fail_unreachable() {
   echo "stethos: cannot reach the stethos server at $SERVER" >&2
-  echo "stethos: start the stethos server on this machine (setup: https://github.com/tmintner/prismic-zenith), or set STETHOS_SERVER" >&2
+  echo "stethos: start the stethos server on this machine (setup: https://github.com/tmintner/stethos), or set STETHOS_SERVER" >&2
   exit 2
 }
 

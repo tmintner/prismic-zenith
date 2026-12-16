@@ -61,7 +61,7 @@ the request didn't look local: use `localhost` or `127.0.0.1` in the address.
 
 1. Run `health`. Exit code 2 means the server is not running or not
    installed: tell the user. Stethos needs its server, `stethos`, running on this
-   same machine. It is built from https://github.com/tmintner/prismic-zenith
+   same machine. It is built from https://github.com/tmintner/stethos
    (`make build-mac` or `make build-windows`, then `./bin/stethos`;
    the README there has the full setup). If you are running in a cloud
    environment rather than on the user's own computer (for example a
