@@ -25,7 +25,7 @@ This skill allows Antigravity to automate testing on a Windows 11 virtual machin
 
 ### 3. File Transfer
 - **Push File**: `scp [host_path] user@windows11.local:[guest_path]`
-- **Example**: `scp bin/win64/zenith-server.exe user@windows11.local:C:/Users/Public/`
+- **Example**: `scp bin/zenith-server.exe user@windows11.local:C:/Users/Public/`
 
 ## Common Workflows
 
@@ -33,10 +33,9 @@ This skill allows Antigravity to automate testing on a Windows 11 virtual machin
 If the VM was just started, use the `scripts/wait_for_vm.sh` script to poll port 22 until the SSH service is responsive.
 
 ### Running Zenith Tests
-1. Build the Windows binaries: `make build-windows`
-2. Push them to the VM:
+1. Build the Windows binary: `make build-windows`
+2. Push it to the VM:
    ```bash
-   scp bin/win64/zenith-server.exe user@windows11.local:C:/Users/Public/
-   scp bin/win64/zenith-cli.exe user@windows11.local:C:/Users/Public/
+   scp bin/zenith-server.exe user@windows11.local:C:/Users/Public/
    ```
-3. Run the server and test commands via `ssh`.
+3. Run the server via `ssh`, then open a tunnel (`ssh -L 8080:localhost:8080 user@windows11.local`) and test it with `plugin/skills/zenith/scripts/zenith.sh` (for example `now` and `logs last=1h level=error`).

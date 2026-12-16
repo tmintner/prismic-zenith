@@ -8,133 +8,28 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"zenith/pkg/db"
 
 	"github.com/Velocidex/ordereddict"
-	"github.com/shirou/gopsutil/v4/cpu"
-	"github.com/shirou/gopsutil/v4/mem"
-	"github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
 	"golang.org/x/sys/windows"
 	"www.velocidex.com/golang/go-ese/parser"
 )
 
-func CollectMetrics(database *db.VictoriaDB) error {
-	type result struct {
-		name string
-		err  error
-	}
-
-	collectors := []struct {
-		name string
-		fn   func(*db.VictoriaDB) error
-	}{
-		{"CPU", collectCPUMetrics},
-		{"Memory", collectMemoryMetrics},
-		{"Process", CollectProcessMetrics},
-		{"Network", collectNetworkMetrics},
-		{"ProcessIO", collectProcessIOMetrics},
-		{"Disk", collectDiskUsage},
-	}
-
-	results := make(chan result, len(collectors))
-
-	for _, c := range collectors {
-		c := c // capture loop variable
-		go func() {
-			results <- result{c.name, c.fn(database)}
-		}()
-	}
-
-	for range collectors {
-		r := <-results
-		if r.err != nil {
-			fmt.Printf("failed to collect %s metrics: %v\n", r.name, r.err)
-		}
-	}
-
-	return nil
-}
-
-func collectCPUMetrics(database *db.VictoriaDB) error {
-	percent, err := cpu.Percent(time.Second, false)
-	if err != nil {
-		return err
-	}
-	if len(percent) > 0 {
-		labels := map[string]string{"host": "localhost"}
-		return database.InsertMetric("cpu_usage_pct", percent[0], labels)
-	}
-	return nil
-}
-
-func collectMemoryMetrics(database *db.VictoriaDB) error {
-	v, err := mem.VirtualMemory()
-	if err != nil {
-		return err
-	}
-
-	labels := map[string]string{"host": "localhost"}
-	database.InsertMetric("memory_used_mb", float64(v.Used)/1024/1024, labels)
-	database.InsertMetric("memory_free_mb", float64(v.Free)/1024/1024, labels)
-	return nil
-}
-
-func CollectProcessMetrics(database *db.VictoriaDB) error {
-	procs, err := process.Processes()
-	if err != nil {
-		return err
-	}
-
-	for _, p := range procs {
-		// Filter out processes with low memory usage to reduce noise
-		memInfo, err := p.MemoryInfo()
-		if err != nil || memInfo.RSS < 50*1024*1024 { // 50MB
-			continue
-		}
-
-		name, err := p.Name()
-		if err != nil {
-			name = "unknown"
-		}
-
-		labels := map[string]string{
-			"pid":          strconv.Itoa(int(p.Pid)),
-			"process_name": name,
-		}
-		database.InsertMetric("process_memory_mb", float64(memInfo.RSS)/1024/1024, labels)
-
-		cpuPct, err := p.CPUPercent()
-		if err == nil && cpuPct > 1.0 {
-			database.InsertMetric("process_cpu_pct", cpuPct, labels)
-		}
-	}
-	return nil
-}
-
-func collectNetworkMetrics(database *db.VictoriaDB) error {
-	counters, err := net.IOCounters(true) // per interface
-	if err != nil {
-		return err
-	}
-
-	for _, c := range counters {
-		labels := map[string]string{
-			"interface": c.Name,
-		}
-		database.InsertMetric("srum_network_bytes_sent_total", float64(c.BytesSent), labels)
-		database.InsertMetric("srum_network_bytes_received_total", float64(c.BytesRecv), labels)
-	}
-	return nil
+// platformCollectors are the Windows-only interval collectors.
+var platformCollectors = []struct {
+	name string
+	fn   func(*db.Store) error
+}{
+	{"process I/O", collectProcessIOMetrics},
 }
 
 // collectProcessIOMetrics collects per-process disk I/O counters, duration, and
 // user identity using Windows APIs via gopsutil every 5 minutes.
-func collectProcessIOMetrics(database *db.VictoriaDB) error {
+func collectProcessIOMetrics(database *db.Store) error {
 	procs, err := process.Processes()
 	if err != nil {
 		return err
@@ -198,7 +93,7 @@ const (
 	srumAppResourceTable = "{D10CA2FE-6FCF-4F6D-848E-B2E99266FA89}"
 )
 
-func CollectSrumHistoricalMetrics(database *db.VictoriaDB) (err error) {
+func CollectSrumHistoricalMetrics(database *db.Store) (err error) {
 	// Recover from panics in the third-party ESE parser
 	defer func() {
 		if r := recover(); r != nil {

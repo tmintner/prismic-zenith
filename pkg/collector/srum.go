@@ -146,7 +146,7 @@ func parseSrumUsageRow(row *ordereddict.Dict) (u srumUsage, ok bool) {
 
 // buildSrumSamples turns usage rows into metric samples stamped with each
 // row's own SRUM time. Rows that resolve to the same app, user and time are
-// summed, since VictoriaMetrics keeps only one sample per series and time.
+// summed, since the history store keeps one sample per series and second.
 func buildSrumSamples(rows []srumUsage) []db.MetricSample {
 	type key struct {
 		app, user string
@@ -274,7 +274,7 @@ func decodeUTF16HexString(s string) string {
 
 // sanitizeAppName cleans up an app name decoded from SRUM, stripping null bytes
 // and normalising device paths to use forward slashes so they are safe as
-// VictoriaMetrics label values. Returns "" for obviously corrupted entries.
+// label values. Returns "" for obviously corrupted entries.
 func sanitizeAppName(name string) string {
 	name = strings.TrimSpace(strings.ReplaceAll(name, "\x00", ""))
 	if name == "" {

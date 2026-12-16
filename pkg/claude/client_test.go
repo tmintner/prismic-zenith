@@ -9,21 +9,6 @@ import (
 	"testing"
 )
 
-func TestCleanSQL(t *testing.T) {
-	cases := map[string]string{
-		"METRIC:avg(cpu_usage_pct)":                     "METRIC:avg(cpu_usage_pct)",
-		"```\nMETRIC:topk(5, process_cpu_pct)\n```":     "METRIC:topk(5, process_cpu_pct)",
-		"`LOG:eventMessage:\"error\"`":                  "LOG:eventMessage:\"error\"",
-		"LOG:processName:\"wifid\" AND timestamp > now": "LOG:processName:\"wifid\"",
-		"Here you go:\nMETRIC:avg(memory_used_mb)":      "METRIC:avg(memory_used_mb)",
-	}
-	for in, want := range cases {
-		if got := cleanSQL(in); got != want {
-			t.Errorf("cleanSQL(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestGenerateSQL(t *testing.T) {
 	var body map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +22,7 @@ func TestGenerateSQL(t *testing.T) {
 		json.Unmarshal(data, &body)
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-5",
-			"content":[{"type":"text","text":"METRIC:avg(cpu_usage_pct)"}],
+			"content":[{"type":"text","text":"Request: LIVE:system"}],
 			"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`)
 	}))
 	defer srv.Close()
@@ -47,7 +32,7 @@ func TestGenerateSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "METRIC:avg(cpu_usage_pct)" {
+	if got != "LIVE:system" {
 		t.Errorf("got %q", got)
 	}
 	if body["model"] != DefaultModel {

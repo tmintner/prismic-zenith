@@ -50,32 +50,16 @@ func main() {
 	}
 
 	port := flag.Int("port", cfg.ServerPort, "HTTP server port")
-	listen := flag.String("listen", cfg.ListenAddress, "Interface for the server and its databases: 127.0.0.1 = this machine only, 0.0.0.0 = all interfaces")
+	listen := flag.String("listen", cfg.ListenAddress, "Interface for the server: 127.0.0.1 = this machine only, 0.0.0.0 = all interfaces")
 	collectInterval := flag.String("interval", cfg.CollectInterval, "Collection interval (e.g., 5m, 1h)")
 	diskScanInterval := flag.String("disk-scan-interval", cfg.DiskScanInterval, "Folder size scan interval (e.g., 6h), or off")
-	metricsURL := flag.String("metrics-url", fmt.Sprintf("http://%s:%d", cfg.MetricsHost, cfg.MetricsPort), "VictoriaMetrics URL")
-	logsURL := flag.String("logs-url", fmt.Sprintf("http://%s:%d", cfg.LogsHost, cfg.LogsPort), "VictoriaLogs URL")
+	historyDB := flag.String("history-db", cfg.HistoryDB, "SQLite file for recorded metric history")
+	retention := flag.String("retention", cfg.HistoryRetention, "How long recorded samples are kept (e.g. 30d, 720h)")
 
-	// Default paths based on OS
-	defaultMetricsBin := cfg.MetricsBin
-	defaultLogsBin := cfg.LogsBin
 	defaultLlamaBin := cfg.LlamaCppBin
-	if runtime.GOOS == "windows" {
-		if !strings.HasSuffix(defaultMetricsBin, ".exe") {
-			defaultMetricsBin = "victoria-metrics.exe"
-		}
-		if !strings.HasSuffix(defaultLogsBin, ".exe") {
-			defaultLogsBin = "victoria-logs.exe"
-		}
-		if !strings.HasSuffix(defaultLlamaBin, ".exe") {
-			defaultLlamaBin = "llama-server.exe"
-		}
+	if runtime.GOOS == "windows" && !strings.HasSuffix(defaultLlamaBin, ".exe") {
+		defaultLlamaBin = "llama-server.exe"
 	}
-
-	metricsBin := flag.String("metrics-bin", defaultMetricsBin, "Path to victoria-metrics binary")
-	logsBin := flag.String("logs-bin", defaultLogsBin, "Path to victoria-logs binary")
-	metricsData := flag.String("metrics-data", cfg.MetricsData, "Path to VictoriaMetrics data")
-	logsData := flag.String("logs-data", cfg.LogsData, "Path to VictoriaLogs data")
 	llamaBin := flag.String("llama-bin", defaultLlamaBin, "Path to llama-server binary")
 	llamaModel := flag.String("llama-model", cfg.LlamaCppModel, "Path to downloaded .gguf model for llama.cpp")
 
@@ -102,7 +86,7 @@ func main() {
 	*listen = strings.Trim(*listen, "[]") // accept "[::1]" as well as "::1"
 
 	// Validate the provider before starting any child process: log.Fatal skips
-	// deferred cleanup, so failing later would leave the databases running.
+	// deferred cleanup, so failing later would leave llama-server running.
 	switch *provider {
 	case "gemini", "claude", "ollama", "llamacpp", "none":
 	default:
@@ -115,23 +99,17 @@ func main() {
 		log.Fatal("Claude API key is required: set ANTHROPIC_API_KEY, claude_api_key in config.json, or -claude-key")
 	}
 
-	// Extract ports from URLs to start databases on the correct ports
-	metricsPort := extractPort(*metricsURL, cfg.MetricsPort)
-	logsPort := extractPort(*logsURL, cfg.LogsPort)
+	keep, err := config.ParseDuration(*retention)
+	if err != nil || keep <= 0 {
+		log.Fatalf("Invalid history retention %q: use a duration such as 30d or 720h", *retention)
+	}
 
-	// Start VictoriaMetrics and VictoriaLogs
-	metricsCmd := startProcess(*metricsBin, "-storageDataPath", *metricsData, "-httpListenAddr", net.JoinHostPort(*listen, strconv.Itoa(metricsPort)))
-	defer stopProcess(metricsCmd)
-
-	logsCmd := startProcess(*logsBin, "-storageDataPath", *logsData, "-httpListenAddr", net.JoinHostPort(*listen, strconv.Itoa(logsPort)))
-	defer stopProcess(logsCmd)
-
-	// Wait a moment for databases to start
-	time.Sleep(2 * time.Second)
-
-	database := db.NewVictoriaDB(*metricsURL, *logsURL)
-	log.Printf("Using VictoriaMetrics at %s", *metricsURL)
-	log.Printf("Using VictoriaLogs at %s", *logsURL)
+	database, err := db.Open(*historyDB)
+	if err != nil {
+		log.Fatalf("failed to open history database %s: %v", *historyDB, err)
+	}
+	defer database.Close()
+	log.Printf("Recording metric history in %s (kept %s); logs are read live from the OS", database.Path(), *retention)
 
 	// Initialize LLM Provider
 	var llmProvider llm.Provider
@@ -196,6 +174,7 @@ func main() {
 
 	// Start Background Collection
 	go startScheduler(database, *collectInterval)
+	go startPruner(database, keep)
 	go startDiskScanner(database, *diskScanInterval, collector.ScanOptions{
 		Roots:        cfg.DiskScanPaths,
 		MaxDepth:     cfg.DiskScanDepth,
@@ -227,7 +206,7 @@ func main() {
 		handleFeedback(w, r, rlDB)
 	})
 	http.HandleFunc("/health", handleHealth)
-	dataapi.Register(http.DefaultServeMux, database)
+	dataapi.Register(http.DefaultServeMux, database, dataapi.Live{})
 	dataapi.RegisterDiskScan(http.DefaultServeMux, collector.DiskScanFile)
 
 	// Handle Graceful Shutdown
@@ -256,21 +235,6 @@ func main() {
 	}
 
 	log.Println("Zenith Server stopped.")
-}
-
-// extractPort parses a URL (e.g., http://localhost:8428) and returns the port as an int.
-// If parsing fails, it returns the provided default.
-func extractPort(urlStr string, defaultPort int) int {
-	parts := strings.Split(urlStr, ":")
-	if len(parts) >= 3 {
-		// e.g., ["http", "//localhost", "8428"]
-		portStr := strings.Trim(parts[len(parts)-1], "/")
-		port, err := strconv.Atoi(portStr)
-		if err == nil {
-			return port
-		}
-	}
-	return defaultPort
 }
 
 func startProcess(bin string, args ...string) *exec.Cmd {
@@ -324,7 +288,7 @@ func stopProcess(cmd *exec.Cmd) {
 	}
 }
 
-func startScheduler(database *db.VictoriaDB, intervalStr string) {
+func startScheduler(database *db.Store, intervalStr string) {
 	interval, err := time.ParseDuration(intervalStr)
 	if err != nil {
 		log.Printf("Invalid interval format '%s', defaulting to 5m: %v", intervalStr, err)
@@ -339,12 +303,12 @@ func startScheduler(database *db.VictoriaDB, intervalStr string) {
 	defer ticker.Stop()
 
 	log.Println("Running initial collection...")
-	runCollection(database, intervalStr)
+	runCollection(database)
 	go runSRUMCollection(database)
 
 	for range ticker.C {
 		log.Println("Running scheduled collection...")
-		runCollection(database, intervalStr)
+		runCollection(database)
 		go runSRUMCollection(database)
 	}
 }
@@ -352,7 +316,7 @@ func startScheduler(database *db.VictoriaDB, intervalStr string) {
 // startDiskScanner runs the folder size scan now and then every interval.
 // Scans walk the whole home folder, so they run on their own goroutine and
 // far less often than regular collection.
-func startDiskScanner(database *db.VictoriaDB, intervalStr string, opts collector.ScanOptions) {
+func startDiskScanner(database *db.Store, intervalStr string, opts collector.ScanOptions) {
 	if strings.EqualFold(intervalStr, "off") || intervalStr == "0" || intervalStr == "" {
 		log.Println("Folder size scan disabled")
 		return
@@ -376,24 +340,31 @@ func startDiskScanner(database *db.VictoriaDB, intervalStr string, opts collecto
 	}
 }
 
-func runCollection(database *db.VictoriaDB, duration string) {
-	if err := collector.CollectLogs(database, duration); err != nil {
-		log.Printf("Error collecting logs: %v", err)
-	}
+func runCollection(database *db.Store) {
 	if err := collector.CollectMetrics(database); err != nil {
 		log.Printf("Error collecting metrics: %v", err)
 	}
-	if err := collector.CollectProcessMetrics(database); err != nil {
-		log.Printf("Error collecting process metrics: %v", err)
-	}
 	log.Println("Finished collection.")
+}
+
+// startPruner deletes samples older than keep at startup and then hourly.
+func startPruner(database *db.Store, keep time.Duration) {
+	for {
+		n, err := database.Prune(time.Now().Add(-keep))
+		if err != nil {
+			log.Printf("Error pruning history: %v", err)
+		} else if n > 0 {
+			log.Printf("Pruned %d history samples older than %s", n, keep)
+		}
+		time.Sleep(time.Hour)
+	}
 }
 
 // srumRunning keeps SRUM runs from overlapping: a VSS copy and parse can
 // take longer than a short collect_interval.
 var srumRunning atomic.Bool
 
-func runSRUMCollection(database *db.VictoriaDB) {
+func runSRUMCollection(database *db.Store) {
 	if !srumRunning.CompareAndSwap(false, true) {
 		log.Println("SRUM collection still running, skipping this interval")
 		return
@@ -407,7 +378,7 @@ func runSRUMCollection(database *db.VictoriaDB) {
 	}
 }
 
-func handleQuery(w http.ResponseWriter, r *http.Request, database *db.VictoriaDB, client llm.Provider, rlDB *rl.DB) {
+func handleQuery(w http.ResponseWriter, r *http.Request, database *db.Store, client llm.Provider, rlDB *rl.DB) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -425,36 +396,23 @@ func handleQuery(w http.ResponseWriter, r *http.Request, database *db.VictoriaDB
 	var results string
 	var err error
 
-	// Retry loop for SQL generation and execution (up to 3 attempts)
+	// Retry loop for request generation and execution (up to 3 attempts)
 	maxRetries := 3
 	for attempt := 1; attempt <= maxRetries; attempt++ {
 		sqlQuery, err = client.GenerateSQL(req.Query)
 		if err != nil {
-			log.Printf("Attempt %d: Failed to generate MetricsQL: %v", attempt, err)
+			log.Printf("Attempt %d: Failed to generate a data request: %v", attempt, err)
 			if attempt == maxRetries {
 				id, _ := rlDB.LogExperience("query", req.Query, "", fmt.Sprintf("Failed to generate SQL: %v", err))
-				respondError(w, fmt.Sprintf("Failed to generate MetricsQL after %d attempts: %v", maxRetries, err), id)
+				respondError(w, fmt.Sprintf("Failed to generate a data request after %d attempts: %v", maxRetries, err), id)
 				return
 			}
 			continue
 		}
 
-		log.Printf("Attempt %d: Executing Query: %s", attempt, sqlQuery)
+		log.Printf("Attempt %d: Executing request: %s", attempt, sqlQuery)
 
-		if strings.HasPrefix(strings.ToUpper(sqlQuery), "LOG:") {
-			query := strings.TrimSpace(sqlQuery[4:])
-			results, err = database.QueryLogs(query)
-		} else {
-			// Default to Metrics or explicit METRIC: prefix
-			// If stripping METRIC: returned the same string, it might not have had the prefix or was already cleaned.
-			// However, since GenerateSQL is supposed to return the prefix, we should be careful.
-			// Let's use a more robust trim.
-			actualQuery := sqlQuery
-			if strings.HasPrefix(strings.ToUpper(actualQuery), "METRIC:") {
-				actualQuery = strings.TrimSpace(actualQuery[7:])
-			}
-			results, err = database.QueryMetrics(actualQuery)
-		}
+		results, err = executeRequest(r.Context(), database, sqlQuery)
 
 		if err != nil {
 			log.Printf("Attempt %d: Query Execution Error: %v", attempt, err)
@@ -516,7 +474,7 @@ func respondError(w http.ResponseWriter, msg string, id int64) {
 	respondJSON(w, QueryResponse{InteractionID: id, Error: msg})
 }
 
-func handleRecommend(w http.ResponseWriter, r *http.Request, database *db.VictoriaDB, client llm.Provider, rlDB *rl.DB) {
+func handleRecommend(w http.ResponseWriter, r *http.Request, database *db.Store, client llm.Provider, rlDB *rl.DB) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -524,39 +482,7 @@ func handleRecommend(w http.ResponseWriter, r *http.Request, database *db.Victor
 
 	log.Println("Generating recommendations...")
 
-	var systemDataBuilder strings.Builder
-
-	// CPU
-	cpuRes, err := database.QueryMetrics("avg(cpu_usage_pct)")
-	if err == nil {
-		systemDataBuilder.WriteString(fmt.Sprintf("Global Avg CPU: %s\n", cpuRes))
-	}
-
-	// Memory
-	memRes, err := database.QueryMetrics("avg(memory_used_mb)")
-	if err == nil {
-		systemDataBuilder.WriteString(fmt.Sprintf("Global Avg Memory Used (MB): %s\n", memRes))
-	}
-
-	// Top Processes by CPU
-	topCPU, err := database.QueryMetrics("topk(5, process_cpu_pct)")
-	if err == nil {
-		systemDataBuilder.WriteString(fmt.Sprintf("Top 5 Processes by CPU:\n%s\n", topCPU))
-	}
-
-	// Top Processes by Memory
-	topMem, err := database.QueryMetrics("topk(5, process_memory_mb)")
-	if err == nil {
-		systemDataBuilder.WriteString(fmt.Sprintf("Top 5 Processes by Memory:\n%s\n", topMem))
-	}
-
-	// Recent Error Logs
-	errLogs, err := database.QueryLogs(`* | filter _msg:i(error) OR messageType:i(error) OR messageType:i(fault) | limit 10`)
-	if err == nil {
-		systemDataBuilder.WriteString(fmt.Sprintf("Recent Error Logs:\n%s\n", errLogs))
-	}
-
-	systemData := systemDataBuilder.String()
+	systemData := recommendationData(r.Context(), database)
 	log.Printf("System Data for Recommendations:\n%s", systemData)
 
 	recommendations, err := client.GenerateRecommendations(systemData)

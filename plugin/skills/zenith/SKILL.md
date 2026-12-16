@@ -1,17 +1,18 @@
 ---
 name: zenith
-description: Investigate this machine's performance and health from the metrics and logs the Zenith server collects — CPU, memory, per-process usage, network, disk space and the largest folders and files, system logs and errors, and (on Windows) SRUM per-app history. Use when the user asks things like "why is my machine slow", "what used the most CPU/memory/network today", "my disk is full, what can I clean up", "what's taking up space", "any errors in the logs in the last hour", or wants health recommendations.
-argument-hint: "<question about this machine> | snapshot"
+description: Investigate this machine's performance and health, live from the OS and from the history Zenith records — CPU, memory, per-process usage, network, disk space and the largest folders and files, system logs and errors, and (on Windows) SRUM per-app history. Use when the user asks things like "why is my machine slow", "what's using my CPU/memory right now", "what used the most CPU today", "my disk is full, what can I clean up", "what's taking up space", "any errors in the logs in the last hour", or wants health recommendations.
+argument-hint: "<question about this machine> | now"
 allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/zenith.sh:*), Bash(bash ${CLAUDE_SKILL_DIR}/scripts/zenith.sh:*)
 ---
 
 # Zenith system telemetry
 
-`zenith-server` collects metrics (VictoriaMetrics) and logs (VictoriaLogs) from
-this machine every few minutes. This skill reads that raw data through the
-server's read-only `/data` API, and **you** do the analysis: write the
-MetricsQL/LogsQL, run it, look at the numbers, follow up, and explain. The
-server makes no LLM call for these requests.
+`zenith-server` runs on this machine. It answers **live** requests by reading
+the OS at request time (processes, CPU, memory, volumes, network, and the OS's
+own log), and it records a small **history** every 5 minutes in SQLite for
+what the OS throws away (CPU, memory, per-process usage, network counters,
+volume usage, folder scans, SRUM on Windows). **You** pick the data, run it,
+and explain; the server makes no LLM call for these requests.
 
 Run the helper by its full path (it works from any folder):
 
@@ -22,18 +23,17 @@ ${CLAUDE_SKILL_DIR}/scripts/zenith.sh <command> [args]
 | Command | Returns |
 |---|---|
 | `health` | `{"status": "ok"}` if the server is up |
-| `schema` | Every metric (labels, unit, cadence, platform), log field, and query tips |
-| `snapshot` | CPU, memory, top processes, and recent error logs in one go |
-| `disk` | Volume sizes and free space, plus the latest folder scan: largest folders and files, cleanup candidates with hints |
-| `metrics '<MetricsQL>' [time]` | Instant query, Prometheus JSON (`data.result[].metric` / `.value`) |
-| `range '<MetricsQL>' [start] [end] [step]` | Time series (`.values`); defaults: last 1h, 5m step |
-| `names` | Metric names that actually have data on this host |
-| `labels <label> [match]` | Values of a label, e.g. `labels process_name process_cpu_pct` |
-| `logs '<LogsQL>' [limit] [start] [end]` | NDJSON, one entry per line; defaults: last 24h, 200 lines (max 5000) |
-| `fields <field> ['<LogsQL>']` | Distinct values of a log field with hit counts |
+| `now` | Live overview: system, top apps by CPU and memory, last hour's error counts by process, latest error lines |
+| `system [sample]` | Live CPU %, load, memory, swap, uptime, volumes, network throughput per interface |
+| `processes [cpu\|memory] [limit] [name] [pid\|name]` | Live top processes over a 1 s sample; last argument `name` sums all processes of an app |
+| `logs key=value ...` | The OS log, read live (see below) |
+| `disk` | Volumes now + the latest folder scan: largest folders and files, cleanup candidates with hints |
+| `history '<SELECT ...>' [limit]` | Read-only SQL over the recorded history, `{columns, rows, truncated}` |
+| `names` | Recorded metrics with sample counts and first/last sample time |
+| `schema` | Endpoints, every recorded metric (labels, unit, cadence, platform), the SQL view, tips |
 
-Times may be `now`, relative (`2h`, `-30m`, `168h` — no `d` unit), unix
-seconds, or RFC3339.
+Times may be `now`, a duration ago (`2h`, `30m`, `7d`), unix seconds, RFC3339,
+or local `YYYY-MM-DD HH:MM`.
 
 The server only accepts requests from its own machine by default
 (`listen_address` is `127.0.0.1`). To read another machine, the user can open
@@ -41,6 +41,21 @@ an SSH tunnel (`ssh -L 8080:localhost:8080 windows11.local`) and you keep the de
 address. Or, if that server was started with `listen_address` set to `0.0.0.0`,
 set `ZENITH_SERVER` (e.g. `http://windows11.local:8080`). A 403 response means
 the request didn't look local: use `localhost` or `127.0.0.1` in the address.
+
+## Live first, history only for the past
+
+- **Questions about now** ("why is it slow?", "what's using memory?", "how
+  full is my disk?"): use `now`, `system`, `processes`. Don't query history
+  for these: live data is exact and current, history is up to 5 minutes old.
+- **Errors, crashes, events**, now or in the past: use `logs`. The OS keeps
+  its own log history, so logs are always read live, even for "yesterday".
+- **Questions about the past** ("today", "last 24 hours", "this morning",
+  "since Monday", "when did it spike", trends, averages, peaks): use
+  `history`. Check `names` first to see how far back the data goes; history
+  only covers the time `zenith-server` has been running (30 days at most by
+  default). Say so when the period asked about starts before the first sample.
+- A question that mixes both ("is Chrome always this heavy?") gets both: live
+  for now, history for the comparison.
 
 ## Workflow
 
@@ -52,32 +67,89 @@ the request didn't look local: use `localhost` or `127.0.0.1` in the address.
    environment rather than on the user's own computer (for example a
    claude.ai chat), `localhost` is not their machine: say that Zenith only
    works in Claude Code on the computer that runs `zenith-server`, and stop.
-   Don't
-   start it yourself unless asked; it runs indefinitely, so if asked, run it
-   in the background. The skill needs no LLM provider, and the server
+   Don't start it yourself unless asked; it runs indefinitely, so if asked,
+   run it in the background. The skill needs no LLM provider, and the server
    starts without one by default; if the user's `config.json` sets another
    `llm_provider`, `-provider none` skips starting or downloading a local
-   model. A "no /data API" error means the running binary is older
-   than this skill: it needs a rebuild and restart.
-2. The first time in a conversation, run `schema` (and `names` if you need to
-   know which metrics exist here — Windows-only `srum_*` metrics are absent on
-   macOS). Don't guess metric or field names.
-3. For broad questions ("why is it slow?", "how's my machine?", health
-   recommendations) start with `snapshot`, then drill into whatever stands
-   out. For specific questions go straight to targeted queries.
-4. Prefer aggregation in the query over pulling raw data: `topk`,
-   `avg_over_time`, `max_over_time`, `sum by (...)` in MetricsQL;
-   `| stats by (...) count()`, `| sort`, `| limit`, `| fields` in LogsQL. Use
-   `range` when the shape over time matters (spikes, trends, "since
-   this morning").
-5. If a query errors, read the error (it comes straight from VictoriaMetrics
-   or VictoriaLogs), fix the syntax, and retry. Empty results usually mean the
-   window is too short for the 5-minute sampling, a wrong label value (check
-   with `labels`), or a metric that isn't collected on this platform.
+   model. A "no ... endpoint" error means the running binary is older than
+   this skill: it needs a rebuild and restart.
+2. For broad questions start with `now`, then drill into whatever stands out
+   (`processes memory 30`, `logs process=... last=1h`, and so on).
+3. Before writing SQL the first time in a conversation, run `schema` (and
+   `names`) so you use real metric names. Don't guess them.
+4. Aggregate on the server instead of pulling raw data: `stats=` for logs,
+   `GROUP BY`/`ORDER BY ... LIMIT` in SQL, `by=name` (fourth `processes`
+   argument) for per-app totals.
+5. If a request errors, read the message (SQL errors come from SQLite, log
+   errors from `log show` or the Event Log), fix it, and retry. Empty results
+   usually mean a window that is too short or old, a wrong name (check
+   `names`, or `logs ... stats=process` for process names), or a metric not
+   collected on this platform.
 6. Answer from the data only: cite the actual numbers, process names and time
    ranges you saw, say what you queried, and say plainly when there is no data.
    Never invent values. Recommendations should point at specific processes or
    errors you found.
+
+## Logs
+
+`logs` reads the macOS unified log (`log show`) or the Windows Event Log
+(System and Application) at request time. Entries come back newest first.
+
+| Key | Meaning |
+|---|---|
+| `last=15m` | Window ending now (default 15m, at most 7d). Or `start=` and `end=` for a fixed range ("what happened at 2pm": `start="2026-12-15 13:50" end="2026-12-15 14:10"`) |
+| `level=` | `error` (includes macOS fault and Windows critical), `fault`, `warning` (Windows), `info`, `debug`, `default` |
+| `process=` | Exact process name, case-insensitive (`kernel`, `WindowServer`); on Windows the event provider |
+| `subsystem=` | macOS subsystem substring (`com.apple.wifi`); on Windows the channel |
+| `category=` | macOS category |
+| `contains=` | Text in the message, case-insensitive |
+| `predicate=` | macOS only: any extra `log show` predicate, ANDed with the rest |
+| `stats=` | `process`, `subsystem`, `category` or `level`: count matches per value instead of listing them |
+| `limit=100` | Newest entries to return (max 5000); `truncated` says more matched |
+| `timeout=60s` | Up to 5m for big windows |
+
+Start broad questions with `stats=` (cheap to read), then list entries for
+the processes that stand out. A busy Mac logs tens of thousands of lines per
+minute, so always filter (`level=error`, `process=`, `contains=`) when the
+window is longer than a few minutes; an unfiltered 24h window will time out.
+If a result has a `note` about a timeout, only the oldest part of the window
+was read: narrow it. How far back logs go depends on the OS: macOS keeps
+errors for days but drops chatty lower levels sooner; Windows channels are
+capped by size.
+
+## History (SQL)
+
+`history` runs one read-only `SELECT` (or `WITH`) against SQLite. The
+`metrics` view has one row per sample:
+
+`name, ts, time, value, labels, process_name, pid, app_name, user_name, source, interface, mountpoint, path, category, root`
+
+- `ts` is unix seconds: filter on it, e.g. `ts >= unixepoch('now', '-24 hours')`
+  or `ts >= unixepoch('now', 'localtime', 'start of day', 'utc')` for today (local midnight).
+- `time` is local `YYYY-MM-DD HH:MM:SS` text for display and bucketing:
+  `substr(time, 1, 13)` is the hour.
+- `labels` is the full JSON label object: `json_extract(labels, '$.fstype')`.
+- Always filter on `name` and `ts` first.
+
+Notes:
+
+- `process_*` metrics have one row per pid, so an app with several processes
+  (Chrome helpers) or one that restarted appears several times. Per-app CPU at
+  each collection: `SUM(value) ... GROUP BY process_name, ts` in a subquery,
+  then `AVG`/`MAX` of those sums. `process_cpu_pct` is percent of one core
+  averaged over the 5-minute interval; processes are recorded when they use at
+  least 50 MB or 1% CPU, so short bursts between samples can be missed.
+- `network_bytes_*_total` are counters since boot per interface: use
+  `value - LAG(value) OVER (PARTITION BY interface ORDER BY ts)` for traffic
+  per interval (ignore negative differences: a reboot).
+- Folder scan metrics arrive every 6 hours; for growth compare the newest
+  and oldest `folder_size_bytes` per `path`.
+- SRUM rows (Windows, `source = 'srum'`) each hold about an hour of usage:
+  `SUM` them for totals, grouped by `app_name`. CPU values are cycle counts, so
+  compare apps relative to each other. Windows only adds SRUM rows when it
+  flushes (about hourly), so the latest hour is missing: use `processes` for
+  now. Rows with `source IS NULL` are live cumulative per-process I/O counters;
+  don't add them to SRUM sums.
 
 ## Disk space and cleanup
 
@@ -103,57 +175,30 @@ scan report (JSON) has:
 Give a prioritized list: biggest safe wins first (with the hint's command or
 action), then large items the user should review themselves. **Never delete
 anything yourself.** Recommend; let the user decide and do it. Treat
-Downloads and large personal files as "review", not "safe to delete". For
-trends ("what grew this week"), use `range 'folder_size_bytes{path="..."}'
-168h now 6h` or `last_over_time(folder_size_bytes[7h])` (scan metrics arrive
-only every few hours, so short windows miss them). Sizes are bytes: convert
-to GB (1e9) when you report them.
+Downloads and large personal files as "review", not "safe to delete". Sizes
+are bytes: convert to GB (1e9) when you report them.
 
-## Query notes
+## Live data notes
 
-- Samples arrive every 5 minutes, so use windows of at least `[10m]` in range
-  functions; `last_over_time(m[10m])` is the "current" value.
-- Regex label matches (`=~`) must match the whole value: use
-  `{process_name=~"(?i).*chrome.*"}`, not `"(?i)chrome"`.
-- `process_*` metrics have one series per `pid`, so an app with several
-  processes (Chrome helpers) or one that restarted shows up several times.
-  Group with `sum by (process_name) (...)` for per-app totals.
-- Right after the server starts, instant queries can come back empty for about
-  30 seconds (VictoriaMetrics hides the newest samples that long). Wait and
-  retry before concluding there's no data. History only covers the time the
-  server has been running.
-- `process_*` metrics on macOS only include processes using more than 50 MB RSS.
-- SRUM rows (`source="srum"`, Windows) each hold about one hour of usage:
-  total them with `sum_over_time(m{source="srum"}[24h])`, grouped with
-  `sum by (app_name) (...)`. CPU values are cycle counts, not percentages, so
-  compare apps relative to each other. Windows only writes SRUM rows when it
-  flushes (about hourly), so the latest hour isn't in SRUM yet: for "right now"
-  use the live `process_*` metrics, and the live `srum_app_bytes_*` counters
-  (no `source` label) with `increase(...[1h])`. Don't add those to SRUM sums;
-  they cover the same usage. There is no `source="srum_registry"` data.
-- `srum_network_bytes_*_total` (without `source`) are live cumulative
-  counters: use `increase(m[1h])` or `rate(m[10m])`.
-- LogsQL: `field:value`, `field:"exact phrase"`, `AND`/`OR`/`NOT`, time filter
-  `_time:1h`. Word matches are case-sensitive; use `i(...)` for case-insensitive,
-  e.g. `messageType:i(error)`. macOS levels are `Default`, `Info`, `Debug`,
-  `Error`, `Fault`.
-- Log text is in `_msg`, which plain filters search (`"link down"`,
-  `i(timeout)`), and `_time` is the OS event time. Trim output with
-  `| fields _time, processName, messageType, _msg`.
-- Entries stored before the ingestion fix have a `missing _msg field`
-  placeholder in `_msg`, the text in `eventMessage`, the ingestion time in
-  `_time` and the OS time in `timestamp`. If results look thin across older
-  data, also try `eventMessage:"..."`.
+- `processes` and `system` sample CPU over one second (`system 3s` for a
+  longer sample). `cpu_pct` is percent of one core, so a busy app can exceed
+  100% on a multi-core machine.
+- Processes owned by other users (root daemons) may be unreadable without
+  admin rights; `unreadable` counts them. Mention it if the numbers look low.
+- On macOS, `/` is the read-only system volume and `/System/Volumes/Data`
+  holds user data; APFS volumes in one container share free space.
 
 ## Examples
 
 ```bash
 Z=${CLAUDE_SKILL_DIR}/scripts/zenith.sh
-$Z metrics 'topk(5, max_over_time(process_cpu_pct[1h]))'
-$Z range 'cpu_usage_pct' 6h now 10m
-$Z metrics 'topk(10, avg_over_time(process_memory_mb{process_name=~"(?i).*chrome.*"}[1h]))'
-$Z logs '_time:15m messageType:i(error)' 50
-$Z logs '_time:24h messageType:i(fault) | stats by (processName) count() hits | sort by (hits desc) | limit 10'
-$Z fields processName '_time:1h messageType:i(error)'
-$Z metrics 'topk(10, sum by (app_name) (sum_over_time(srum_app_bytes_written_total{source="srum"}[24h])))'
+$Z now
+$Z processes memory 20 "" name
+$Z processes cpu 10 chrome
+$Z logs last=1h level=error stats=process
+$Z logs last=30m process=WindowServer level=error limit=20
+$Z logs last=1d level=fault contains=panic stats=process
+$Z history "SELECT substr(time, 1, 13) AS hour, ROUND(AVG(value), 1) AS avg_cpu, ROUND(MAX(value), 1) AS max_cpu FROM metrics WHERE name = 'cpu_usage_pct' AND ts >= unixepoch('now', '-24 hours') GROUP BY hour ORDER BY hour"
+$Z history "SELECT process_name, ROUND(AVG(cpu), 1) AS avg_pct, ROUND(MAX(cpu), 1) AS peak_pct FROM (SELECT process_name, ts, SUM(value) AS cpu FROM metrics WHERE name = 'process_cpu_pct' AND ts >= unixepoch('now', 'localtime', 'start of day', 'utc') GROUP BY process_name, ts) GROUP BY process_name ORDER BY avg_pct DESC LIMIT 10"
+$Z history "SELECT app_name, SUM(value) AS bytes FROM metrics WHERE name = 'srum_app_bytes_written_total' AND source = 'srum' AND ts >= unixepoch('now', '-24 hours') GROUP BY app_name ORDER BY bytes DESC LIMIT 10"
 ```
