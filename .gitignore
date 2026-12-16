@@ -17,6 +17,9 @@ cache/
 # Data and Databases
 zenith.db
 zenith_rl.db
+zenith_history.db
+zenith_history.db-shm
+zenith_history.db-wal
 zenith_srum_state.json
 zenith_disk_scan.json
 zenith_disk_scan.json.tmp

@@ -1,57 +1,71 @@
 package dataapi
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"zenith/pkg/db"
+	"zenith/pkg/live"
 )
 
-// newTestServer wires the data API to a fake VictoriaMetrics/VictoriaLogs
-// backend that records the last request it received.
-func newTestServer(t *testing.T) (*httptest.Server, *http.Request) {
-	t.Helper()
-	last := &http.Request{}
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		*last = *r
-		switch r.URL.Path {
-		case "/select/logsql/query":
-			w.Header().Set("Content-Type", "application/stream+json")
-			io.WriteString(w, `{"_msg":"boom","processName":"kernel"}`+"\n")
-		case "/api/v1/query":
-			if r.URL.Query().Get("query") == "bad(" {
-				w.WriteHeader(http.StatusUnprocessableEntity)
-				io.WriteString(w, `{"status":"error","error":"syntax error"}`)
-				return
-			}
-			fallthrough
-		default:
-			w.Header().Set("Content-Type", "application/json")
-			io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
-		}
-	}))
-	t.Cleanup(backend.Close)
+var fixedNow = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
+type fakes struct {
+	logQuery  live.LogQuery
+	procOpts  live.ProcOptions
+	sample    time.Duration
+	logsCalls int
+}
+
+func newTestServer(t *testing.T) (*httptest.Server, *fakes, *db.Store) {
+	t.Helper()
+	store, err := db.Open(filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	store.InsertMetricSamples([]db.MetricSample{
+		{Name: "cpu_usage_pct", Value: 40, Labels: map[string]string{"host": "localhost"}, Time: fixedNow.Add(-time.Hour)},
+		{Name: "cpu_usage_pct", Value: 60, Labels: map[string]string{"host": "localhost"}, Time: fixedNow},
+	})
+
+	f := &fakes{}
+	lv := Live{
+		System: func(ctx context.Context, sample time.Duration) (*live.System, error) {
+			f.sample = sample
+			return &live.System{OS: "test", CPU: live.CPUInfo{UsagePct: 12}}, nil
+		},
+		Processes: func(ctx context.Context, opts live.ProcOptions) (*live.ProcList, error) {
+			f.procOpts = opts
+			return &live.ProcList{Sort: opts.Sort, Processes: []live.Proc{{PID: 1, Name: "kernel_task", CPUPct: 5}}}, nil
+		},
+		Logs: func(ctx context.Context, q live.LogQuery) (*live.LogResult, error) {
+			f.logQuery = q
+			f.logsCalls++
+			return &live.LogResult{Matched: 1, Entries: []live.LogEntry{{Process: "kernel", Message: "boom"}}}, nil
+		},
+	}
 	mux := http.NewServeMux()
-	h := &handler{src: db.NewVictoriaDB(backend.URL, backend.URL), now: func() time.Time {
-		return time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-	}}
-	mux.HandleFunc("/data/schema", h.get(h.schema))
-	mux.HandleFunc("/data/metrics/query", h.get(h.metricsQuery))
-	mux.HandleFunc("/data/metrics/query_range", h.get(h.metricsQueryRange))
-	mux.HandleFunc("/data/metrics/label_values", h.get(h.labelValues))
-	mux.HandleFunc("/data/logs/query", h.get(h.logsQuery))
-	mux.HandleFunc("/data/logs/field_values", h.get(h.logFieldValues))
+	lv.fill()
+	h := &handler{hist: store, live: lv, now: func() time.Time { return fixedNow }}
+	mux.HandleFunc("/data/schema", h.handle(h.schema, http.MethodGet))
+	mux.HandleFunc("/data/live/system", h.handle(h.liveSystem, http.MethodGet))
+	mux.HandleFunc("/data/live/processes", h.handle(h.liveProcesses, http.MethodGet))
+	mux.HandleFunc("/data/live/logs", h.handle(h.liveLogs, http.MethodGet))
+	mux.HandleFunc("/data/history/sql", h.handle(h.historySQL, http.MethodGet, http.MethodPost))
+	mux.HandleFunc("/data/history/names", h.handle(h.historyNames, http.MethodGet))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return srv, last
+	return srv, f, store
 }
 
 func get(t *testing.T, srv *httptest.Server, path string, params url.Values) (*http.Response, string) {
@@ -61,148 +75,157 @@ func get(t *testing.T, srv *httptest.Server, path string, params url.Values) (*h
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp, string(b)
+	body, _ := io.ReadAll(resp.Body)
+	return resp, string(body)
 }
 
-func TestMetricsQueryDefaultsStepAndPassesThrough(t *testing.T) {
-	srv, last := newTestServer(t)
-	resp, body := get(t, srv, "/data/metrics/query", url.Values{"query": {"avg(cpu_usage_pct)"}, "extra": {"dropped"}})
-	if resp.StatusCode != 200 || body == "" {
-		t.Fatalf("status %d body %q", resp.StatusCode, body)
+func TestLiveLogsParams(t *testing.T) {
+	srv, f, _ := newTestServer(t)
+	resp, body := get(t, srv, "/data/live/logs", url.Values{"level": {"ERROR"}, "process": {"kernel"}, "last": {"2h"}, "limit": {"99999"}, "stats": {"process"}})
+	if resp.StatusCode != 200 || !strings.Contains(body, "boom") {
+		t.Fatalf("status %d body %s", resp.StatusCode, body)
 	}
-	q := last.URL.Query()
-	if last.URL.Path != "/api/v1/query" || q.Get("query") != "avg(cpu_usage_pct)" || q.Get("step") != "4200" {
-		t.Errorf("unexpected backend request %s?%s", last.URL.Path, last.URL.RawQuery)
+	q := f.logQuery
+	if q.Level != "error" || q.Process != "kernel" || q.StatsBy != "process" || q.Limit != maxLogLimit {
+		t.Errorf("query %+v", q)
 	}
-	if q.Has("extra") {
-		t.Errorf("unknown parameter forwarded: %s", last.URL.RawQuery)
+	if !q.End.Equal(fixedNow) || !q.Start.Equal(fixedNow.Add(-2*time.Hour)) {
+		t.Errorf("window %s - %s", q.Start, q.End)
 	}
-}
 
-func TestMetricsQueryRelaysBackendError(t *testing.T) {
-	srv, _ := newTestServer(t)
-	resp, body := get(t, srv, "/data/metrics/query", url.Values{"query": {"bad("}})
-	if resp.StatusCode != http.StatusUnprocessableEntity || body != `{"status":"error","error":"syntax error"}` {
-		t.Errorf("status %d body %q", resp.StatusCode, body)
+	// Defaults: last 15 minutes, 100 entries, 60s timeout.
+	get(t, srv, "/data/live/logs", nil)
+	if q := f.logQuery; !q.Start.Equal(fixedNow.Add(-15*time.Minute)) || q.Limit != 100 || q.Timeout != time.Minute {
+		t.Errorf("defaults %+v", q)
 	}
-}
 
-func TestMissingQueryIsBadRequest(t *testing.T) {
-	srv, _ := newTestServer(t)
-	for _, p := range []string{"/data/metrics/query", "/data/metrics/query_range", "/data/logs/query", "/data/logs/field_values"} {
-		if resp, _ := get(t, srv, p, nil); resp.StatusCode != http.StatusBadRequest {
-			t.Errorf("%s: status %d, want 400", p, resp.StatusCode)
+	// Absolute start/end and day units.
+	get(t, srv, "/data/live/logs", url.Values{"start": {"1d"}, "end": {"2026-11-28T11:00:00Z"}})
+	if q := f.logQuery; !q.Start.Equal(fixedNow.Add(-24*time.Hour)) || !q.End.Equal(time.Date(2026, 11, 28, 11, 0, 0, 0, time.UTC)) {
+		t.Errorf("absolute window %s - %s", q.Start, q.End)
+	}
+
+	calls := f.logsCalls
+	for _, bad := range []url.Values{
+		{"level": {"loud"}},
+		{"stats": {"pid"}},
+		{"last": {"8d"}},
+		{"last": {"soon"}},
+		{"start": {"2h"}, "last": {"1h"}},
+		{"start": {"1h"}, "end": {"2h"}},
+		{"limit": {"-1"}},
+	} {
+		if resp, body := get(t, srv, "/data/live/logs", bad); resp.StatusCode != 400 {
+			t.Errorf("%v: status %d %s, want 400", bad, resp.StatusCode, body)
 		}
 	}
-}
-
-func TestRangeQueryDefaults(t *testing.T) {
-	srv, last := newTestServer(t)
-	get(t, srv, "/data/metrics/query_range", url.Values{"query": {"cpu_usage_pct"}})
-	q := last.URL.Query()
-	if last.URL.Path != "/api/v1/query_range" || q.Get("start") != "2026-11-28T11:00:00Z" || q.Get("step") != "5m" {
-		t.Errorf("unexpected backend request %s?%s", last.URL.Path, last.URL.RawQuery)
+	if f.logsCalls != calls {
+		t.Error("an invalid request reached the log reader")
 	}
 }
 
-func TestRelativeTimes(t *testing.T) {
-	srv, last := newTestServer(t)
-	get(t, srv, "/data/metrics/query_range", url.Values{"query": {"x"}, "start": {"-6h"}, "end": {"now"}})
-	q := last.URL.Query()
-	if q.Get("start") != "2026-11-28T06:00:00Z" || q.Get("end") != "2026-11-28T12:00:00Z" {
-		t.Errorf("relative times not resolved: %s", last.URL.RawQuery)
+func TestLiveProcessesAndSystem(t *testing.T) {
+	srv, f, _ := newTestServer(t)
+	resp, body := get(t, srv, "/data/live/processes", url.Values{"sort": {"memory"}, "by": {"name"}, "limit": {"3"}, "sample": {"30s"}})
+	if resp.StatusCode != 200 || !strings.Contains(body, "kernel_task") {
+		t.Fatalf("status %d body %s", resp.StatusCode, body)
 	}
-	get(t, srv, "/data/logs/query", url.Values{"query": {"*"}, "start": {"1700000000"}})
-	if got := last.URL.Query().Get("start"); got != "1700000000" {
-		t.Errorf("absolute start changed to %q", got)
+	if o := f.procOpts; o.Sort != "memory" || !o.ByName || o.Limit != 3 || o.Sample != maxSample {
+		t.Errorf("opts %+v", o)
 	}
-}
-
-func TestLabelValuesValidatesLabel(t *testing.T) {
-	srv, last := newTestServer(t)
-	if resp, _ := get(t, srv, "/data/metrics/label_values", url.Values{"label": {"../admin"}}); resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("status %d, want 400", resp.StatusCode)
+	if resp, _ := get(t, srv, "/data/live/processes", url.Values{"sort": {"io"}}); resp.StatusCode != 400 {
+		t.Errorf("sort=io status %d", resp.StatusCode)
 	}
-	get(t, srv, "/data/metrics/label_values", url.Values{"label": {"process_name"}, "match": {"process_cpu_pct"}})
-	if last.URL.Path != "/api/v1/label/process_name/values" || last.URL.Query().Get("match[]") != "process_cpu_pct" {
-		t.Errorf("unexpected backend request %s?%s", last.URL.Path, last.URL.RawQuery)
+	resp, body = get(t, srv, "/data/live/system", nil)
+	if resp.StatusCode != 200 || !strings.Contains(body, `"usage_pct":12`) || f.sample != time.Second {
+		t.Errorf("system %d %s sample %s", resp.StatusCode, body, f.sample)
 	}
 }
 
-func TestLogsQueryDefaults(t *testing.T) {
-	srv, last := newTestServer(t)
-	resp, body := get(t, srv, "/data/logs/query", url.Values{"query": {"messageType:i(error)"}})
-	if resp.StatusCode != 200 || body != `{"_msg":"boom","processName":"kernel"}`+"\n" {
-		t.Fatalf("status %d body %q", resp.StatusCode, body)
+func TestHistorySQL(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	resp, body := get(t, srv, "/data/history/sql", url.Values{"q": {"SELECT name, AVG(value) AS avg FROM metrics WHERE name = 'cpu_usage_pct' GROUP BY name"}})
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d %s", resp.StatusCode, body)
 	}
-	q := last.URL.Query()
-	if q.Get("start") != "2026-11-27T12:00:00Z" || q.Get("limit") != "200" {
-		t.Errorf("unexpected defaults: %s", last.URL.RawQuery)
-	}
-
-	// An explicit _time filter disables the default window; limit is capped.
-	get(t, srv, "/data/logs/query", url.Values{"query": {"_time:7d error"}, "limit": {"999999"}})
-	q = last.URL.Query()
-	if q.Has("start") || q.Get("limit") != "5000" {
-		t.Errorf("unexpected params: %s", last.URL.RawQuery)
+	var res db.QueryResult
+	json.Unmarshal([]byte(body), &res)
+	if len(res.Rows) != 1 || res.Rows[0][1] != 50.0 || res.Columns[1] != "avg" {
+		t.Errorf("result %s", body)
 	}
 
-	if resp, _ := get(t, srv, "/data/logs/query", url.Values{"query": {"*"}, "limit": {"-1"}}); resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("negative limit: status %d, want 400", resp.StatusCode)
-	}
-}
-
-func TestLogFieldValuesDefaultsQuery(t *testing.T) {
-	srv, last := newTestServer(t)
-	get(t, srv, "/data/logs/field_values", url.Values{"field": {"processName"}})
-	q := last.URL.Query()
-	if last.URL.Path != "/select/logsql/field_values" || q.Get("field") != "processName" || q.Get("query") != "*" {
-		t.Errorf("unexpected backend request %s?%s", last.URL.Path, last.URL.RawQuery)
-	}
-}
-
-func TestSchemaAndMethod(t *testing.T) {
-	srv, _ := newTestServer(t)
-	resp, body := get(t, srv, "/data/schema", nil)
-	var s SchemaInfo
-	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &s) != nil || len(s.Metrics) == 0 {
-		t.Fatalf("status %d body %q", resp.StatusCode, body)
-	}
-	post, err := http.Post(srv.URL+"/data/metrics/query", "text/plain", nil)
+	// POST body.
+	r, err := http.Post(srv.URL+"/data/history/sql?limit=1", "text/plain", strings.NewReader("SELECT value FROM metrics ORDER BY ts"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	post.Body.Close()
-	if post.StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("POST: status %d, want 405", post.StatusCode)
+	b, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if r.StatusCode != 200 || !strings.Contains(string(b), `"truncated":true`) {
+		t.Errorf("POST: %d %s", r.StatusCode, b)
+	}
+
+	for _, q := range []string{"", "DELETE FROM samples", "SELECT nope FROM metrics"} {
+		if resp, body := get(t, srv, "/data/history/sql", url.Values{"q": {q}}); resp.StatusCode != 400 {
+			t.Errorf("%q: status %d %s, want 400", q, resp.StatusCode, body)
+		}
+	}
+
+	resp, body = get(t, srv, "/data/history/names", nil)
+	if resp.StatusCode != 200 || !strings.Contains(body, `"name":"cpu_usage_pct","series":1,"samples":2`) {
+		t.Errorf("names %d %s", resp.StatusCode, body)
 	}
 }
 
-func TestBackendDownIsBadGateway(t *testing.T) {
-	mux := http.NewServeMux()
-	Register(mux, db.NewVictoriaDB("http://127.0.0.1:1", "http://127.0.0.1:1"))
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-	if resp, _ := get(t, srv, "/data/metrics/names", nil); resp.StatusCode != http.StatusBadGateway {
-		t.Errorf("status %d, want 502", resp.StatusCode)
+func TestMethodAndSchema(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	r, err := http.Post(srv.URL+"/data/live/logs", "text/plain", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST /data/live/logs: %d", r.StatusCode)
+	}
+	resp, body := get(t, srv, "/data/schema", nil)
+	if resp.StatusCode != 200 || !strings.Contains(body, "/data/history/sql") || !strings.Contains(body, "process_cpu_pct") {
+		t.Errorf("schema %d", resp.StatusCode)
 	}
 }
 
-func TestDiskScanEndpoint(t *testing.T) {
-	path := t.TempDir() + "/scan.json"
+func TestParseTime(t *testing.T) {
+	h := &handler{now: func() time.Time { return fixedNow }}
+	cases := map[string]time.Time{
+		"now":                  fixedNow,
+		"2h":                   fixedNow.Add(-2 * time.Hour),
+		"-30m":                 fixedNow.Add(-30 * time.Minute),
+		"1d12h":                fixedNow.Add(-36 * time.Hour),
+		"1700000000":           time.Unix(1700000000, 0),
+		"2026-11-28T10:00:00Z": time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC),
+		"2026-11-28 10:00":     time.Date(2026, 11, 28, 10, 0, 0, 0, time.Local),
+	}
+	for in, want := range cases {
+		got, err := h.parseTime(in)
+		if err != nil || !got.Equal(want) {
+			t.Errorf("parseTime(%q) = %s, %v; want %s", in, got, err, want)
+		}
+	}
+	if _, err := h.parseTime("yesterday"); err == nil {
+		t.Error("parseTime(yesterday) accepted")
+	}
+}
+
+func TestDiskScan(t *testing.T) {
 	mux := http.NewServeMux()
+	path := filepath.Join(t.TempDir(), "scan.json")
 	RegisterDiskScan(mux, path)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-
-	if resp, body := get(t, srv, "/data/disk/scan", nil); resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "no folder scan yet") {
-		t.Errorf("before scan: status %d body %q", resp.StatusCode, body)
+	if resp, _ := get(t, srv, "/data/disk/scan", nil); resp.StatusCode != 404 {
+		t.Errorf("before scan: %d", resp.StatusCode)
 	}
-	if err := os.WriteFile(path, []byte(`{"roots":[]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	os.WriteFile(path, []byte(`{"roots":[]}`), 0o600)
 	if resp, body := get(t, srv, "/data/disk/scan", nil); resp.StatusCode != 200 || body != `{"roots":[]}` {
-		t.Errorf("after scan: status %d body %q", resp.StatusCode, body)
+		t.Errorf("after scan: %d %s", resp.StatusCode, body)
 	}
 }

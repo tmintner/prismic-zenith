@@ -331,9 +331,9 @@ func ScanSamples(r ScanReport) []db.MetricSample {
 	return out
 }
 
-// CollectFolderScan scans, stores the samples in VictoriaMetrics and saves
+// CollectFolderScan scans, stores the samples in the history database and saves
 // the report for /data/disk/scan.
-func CollectFolderScan(database *db.VictoriaDB, opts ScanOptions, reportPath string) (ScanReport, error) {
+func CollectFolderScan(database *db.Store, opts ScanOptions, reportPath string) (ScanReport, error) {
 	r := ScanFolders(opts)
 	if err := SaveScanReport(reportPath, r); err != nil {
 		return r, err

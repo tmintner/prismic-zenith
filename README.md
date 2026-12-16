@@ -1,24 +1,20 @@
 # Zenith: AI-Powered System Monitor
 
-Zenith is a cross-platform (macOS/Windows) AI agent that monitors your system and allows you to ask questions about its behavior using natural language. It collects metrics and logs into a high-performance time-series backend and uses LLMs to interpret your queries.
+Zenith is a cross-platform (macOS/Windows) monitor that lets you, or Claude, ask questions about your computer's behavior. Questions about the present are answered live from the OS. Zenith records a small history of what the OS doesn't keep (CPU, memory, per-process usage, network, disk space) in a local SQLite file, for questions about the past.
 
 ## Features
 
-- **Continuous Monitoring**: Automatically collects system metrics and logs at configurable intervals (default: 5 minutes).
-- **Cross-Platform Support**:
-    - **macOS**: Unified Logging via `log show` and `top` replacement using `gopsutil`.
-    - **Windows**: Native Event Logs (`EvtQuery`) and SRUM parsing using direct ESE database access.
-- **AI-Driven Analysis**: Translates natural language questions into MetricsQL (for metrics) or LogSQL (for logs) using Anthropic Claude, Google Gemini, Ollama, or a built-in `llama.cpp` integration.
-- **System Recommendations**: Proactively analyzes system health (CPU, Memory, error logs) to provide actionable optimization tips.
-- **High-Performance Storage**: Uses **VictoriaMetrics** for metrics and **VictoriaLogs** for log entries.
-- **Zero-Setup AI**: The `llama.cpp` provider automatically downloads a default model (Qwen2.5-Coder-7B) on first run if you don't provide your own, allowing for immediate offline analysis without complex setup.
-- **Configurable**: Fully manageable via `config.json` or environment variables.
+- **Live answers**: CPU, memory, top processes, volumes, network throughput and the OS logs are read from the OS when you ask, so they are never stale.
+- **Logs straight from the OS**: the macOS unified log (`log show`) and the Windows Event Log keep their own history, so Zenith searches them on demand instead of copying them.
+- **Lightweight history**: every 5 minutes (configurable) Zenith records CPU, memory, swap, per-process CPU and memory, network counters and volume usage, plus a folder size scan every 6 hours and SRUM per-app history on Windows. It all goes into one SQLite file, `zenith_history.db`, kept for 30 days by default. There are no database servers to install or run.
+- **Claude Code skill**: Claude reads live data and history through a read-only API and does the analysis itself. No LLM provider or API key is needed for this.
+- **Built-in LLM option**: `/query` and `/recommend` turn plain questions into a live request, a log search, or SQL over the history, using Anthropic Claude, Google Gemini, Ollama, or a built-in `llama.cpp` integration.
+- **Configurable**: Fully manageable via `config.json`, flags, or environment variables.
 
 ## Components
 
-1.  **Zenith Server (`zenith-server`)**: The background daemon responsible for data collection and exposing the query API.
-2.  **Zenith CLI (`zenith-cli`)**: A command-line tool to query the system state.
-3.  **VictoriaMetrics & VictoriaLogs**: The backend databases for storing system data.
+1.  **Zenith Server (`zenith-server`)**: the background daemon. It records history, serves live data, and exposes the HTTP API. It is the only program to run.
+2.  **Claude Code skill** (`plugin/skills/zenith/`): lets Claude investigate the machine through the server's `/data` API.
 
 ---
 
@@ -27,36 +23,29 @@ Zenith is a cross-platform (macOS/Windows) AI agent that monitors your system an
 ### 1. Prerequisites
 
 - **Go 1.25+**: Required for building from source.
-- No C toolchain is needed: the server and CLI are pure Go, and the Makefile builds them with `CGO_ENABLED=0`.
-- **VictoriaMetrics**: [Download](https://victoriametrics.com/limited-binaries/) or install via Homebrew: `brew install victoria-metrics`.
-- **VictoriaLogs**: [Download](https://docs.victoriametrics.com/victorialogs/) or install via Homebrew: `brew install victoria-logs`.
+- No C toolchain is needed: the server is pure Go (SQLite via `modernc.org/sqlite`), and the Makefile builds it with `CGO_ENABLED=0`.
 
 ### 2. Configuration
 
-Create a `config.json` in the root directory. You can use `config.json.example` as a template:
+Create a `config.json` in the root directory. You can use `config.json.example` as a template. Every field is optional; a missing file means all defaults.
 
 ```json
 {
     "server_host": "localhost",
     "listen_address": "127.0.0.1",
     "server_port": 8080,
-    "metrics_host": "localhost",
-    "metrics_port": 8428,
-    "logs_host": "localhost",
-    "logs_port": 9428,
+    "collect_interval": "5m",
+    "history_db": "zenith_history.db",
+    "history_retention": "30d",
+    "disk_scan_interval": "6h",
+    "llm_provider": "none",
     "ollama_host": "localhost",
     "ollama_port": 11434,
-    "metrics_bin": "/opt/homebrew/bin/victoria-metrics",
-    "logs_bin": "/opt/homebrew/bin/victoria-logs",
-    "metrics_data": "./vm-data",
-    "logs_data": "./vlogs-data",
-    "llm_provider": "none",
     "ollama_model": "qwen2.5-coder:7b",
     "llamacpp_host": "localhost",
     "llamacpp_port": 8081,
     "llamacpp_bin": "llama-server",
     "llamacpp_model": "./models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
-    "collect_interval": "5m",
     "gemini_api_key": "YOUR_GEMINI_API_KEY_HERE",
     "claude_api_key": "YOUR_ANTHROPIC_API_KEY_HERE",
     "claude_model": "claude-sonnet-5-5",
@@ -65,7 +54,10 @@ Create a `config.json` in the root directory. You can use `config.json.example` 
 }
 ```
 
-`listen_address` sets which network interface `zenith-server` and the VictoriaMetrics/VictoriaLogs processes it starts listen on. The default, `127.0.0.1`, accepts requests from this machine only. The server also rejects requests whose `Host` header isn't `localhost` or a loopback IP, which stops a web page from reaching it through DNS rebinding. Set it to `0.0.0.0` (or pass `-listen 0.0.0.0`) to accept connections from other machines, for example to run the CLI against a Windows VM. Leaving `listen_address` out of `config.json` gives you the local-only default.
+- `history_db` is the SQLite file for recorded samples. `history_retention` is how long samples are kept: a duration such as `30d` or `720h`. Older samples are deleted at startup and then hourly.
+- `listen_address` sets which network interface `zenith-server` listens on. The default, `127.0.0.1`, accepts requests from this machine only. The server also rejects requests whose `Host` header isn't `localhost` or a loopback IP, which stops a web page from reaching it through DNS rebinding. Set it to `0.0.0.0` (or pass `-listen 0.0.0.0`) to accept connections from other machines. Leaving `listen_address` out of `config.json` gives you the local-only default.
+
+Older `config.json` files with `metrics_*` and `logs_*` (VictoriaMetrics/VictoriaLogs) settings still load; those keys are ignored.
 
 > [!TIP]
 > If you set `"llm_provider": "llamacpp"` and leave the `llamacpp_model` field empty or pointing to a non-existent file, Zenith will automatically download the Qwen2.5-Coder-7B model on its first startup.
@@ -75,7 +67,7 @@ Create a `config.json` in the root directory. You can use `config.json.example` 
 
 #### Choosing an LLM Provider
 
-By default the server runs without an LLM (`none`), which is all the Claude Code skill needs. To use the CLI's questions or `recommend`, set `llm_provider` in `config.json`, or override it at startup with `./bin/zenith-server -provider <name>`.
+By default the server runs without an LLM (`none`), which is all the Claude Code skill needs. To use `/query` and `/recommend`, set `llm_provider` in `config.json`, or override it at startup with `./bin/zenith-server -provider <name>`.
 
 | Provider | `llm_provider` | Runs | Key settings |
 |---|---|---|---|
@@ -91,24 +83,16 @@ By default the server runs without an LLM (`none`), which is all the Claude Code
 - `claude_base_url`: leave empty to use Anthropic's API directly, or set it to a gateway/proxy URL.
 - `claude_refusal_fallback`: if Claude declines a request on safety grounds, Anthropic's servers retry it on another model. This uses a beta API feature; set it to `false` if your gateway rejects beta features.
 
-With a cloud provider, your questions and the metrics and log data needed to answer them are sent to that provider. Use `llamacpp` or `ollama` to keep everything on your machine.
-
-If you only use the Claude Code skill, keep the default `none`. The skill does its own analysis, so the server doesn't need to download a model, run `llama-server`, or hold an API key. The CLI's questions and `recommend` need a provider.
+With a cloud provider, your questions and the data needed to answer them (process names, log lines, metric values) are sent to that provider. Use `llamacpp` or `ollama` to keep everything on your machine.
 
 ### 3. Build from Source
 
-Using the provided Makefile is the easiest way to build for your platform:
-
 ```bash
-# Build both binaries for macOS (server and CLI)
+# Build zenith-server for macOS
 make build-mac
 
-# Build both binaries for Windows
+# Build zenith-server for Windows (cross-compiles)
 make build-windows
-
-# Build individual targets
-make build-server-mac
-make build-cli-mac
 ```
 
 Binaries are written to `bin/`.
@@ -117,19 +101,7 @@ Binaries are written to `bin/`.
 
 ## Usage
 
-### 1. Start Backends
-
-Ensure VictoriaMetrics and VictoriaLogs are running. If paths are correctly set in `config.json`, Zenith handles this, but you can also run them manually:
-
-```bash
-# VictoriaMetrics
-victoria-metrics -storageDataPath ./vm-data -httpListenAddr :8428
-
-# VictoriaLogs
-victoria-logs -storageDataPath ./vlogs-data -httpListenAddr :9428
-```
-
-### 2. Run Zenith Server
+### 1. Run Zenith Server
 
 ```bash
 ./bin/zenith-server
@@ -138,56 +110,32 @@ victoria-logs -storageDataPath ./vlogs-data -httpListenAddr :9428
 ./bin/zenith-server -provider claude
 ```
 
-Many settings can also be overridden with flags (e.g. `-port`, `-interval`, `-provider`, `-claude-model`); run `./bin/zenith-server -h` for the full list.
+Many settings can also be overridden with flags (e.g. `-port`, `-interval`, `-history-db`, `-retention`, `-provider`, `-claude-model`); run `./bin/zenith-server -h` for the full list.
 
-### 3. Query via CLI
+The first collection runs at startup. Per-process CPU is measured between two collections, so `process_cpu_pct` history starts with the second one.
 
-Use the CLI to ask questions about your system.
+Without admin rights, the server can't read usage for processes owned by other users (system daemons). Live process lists count them as `unreadable`.
 
-```bash
-# Using default server address (from config.json)
-./bin/zenith-cli "What was the average CPU usage in the last hour?"
+### 2. Ask from Claude Code
 
-# Specifying server address as the first positional argument
-./bin/zenith-cli localhost:8080 "What was the average CPU usage in the last hour?"
-
-# Using a full URL as a positional argument
-./bin/zenith-cli http://192.168.1.5:8080 recommend
-```
-
-### 4. System Recommendations
-
-Zenith can proactively analyze your system's metrics and logs to provide recommendations.
-
-```bash
-./bin/zenith-cli recommend
-```
-
-**Example Output:**
-> --- Zenith Recommendations ---
-> Based on the current system state:
-> 1. **High CPU Usage**: The process 'Browser' is consuming 25% CPU. Consider closing unused tabs.
-> 2. **Memory Pressure**: Global memory usage is at 85%. You may experience slowdowns.
-> 3. **Error Alerts**: Found 3 Disk I/O errors in the last hour. A hardware check is recommended.
-
-### 5. Feedback
-
-Each answer includes an interaction ID. Rate it so Zenith can track which generated queries worked:
-
-```bash
-./bin/zenith-cli --id 42 --feedback good   # or: bad
-```
-
-### 6. Ask from Claude Code
-
-The repository ships a Claude Code plugin in `plugin/`, holding the `zenith` skill (`plugin/skills/zenith/`; `.claude/skills/zenith` links to it so the skill also loads when you open Claude Code in this folder). With the skill, Claude reads the raw metrics and logs from `zenith-server`, writes its own MetricsQL/LogsQL, and does the analysis itself, so the server's configured LLM is not used, and the server's default of no LLM (`"llm_provider": "none"`) is enough. Open Claude Code in this folder with `zenith-server` running and ask about your machine in plain words ("why is my Mac slow?", "what used the most memory in the last hour?"), or call it directly:
+The repository ships a Claude Code plugin in `plugin/`, holding the `zenith` skill (`plugin/skills/zenith/`; `.claude/skills/zenith` links to it so the skill also loads when you open Claude Code in this folder). With the skill, Claude reads live data and history from `zenith-server` and does the analysis itself, so the server's configured LLM is not used, and the server's default of no LLM (`"llm_provider": "none"`) is enough. Open Claude Code in this folder with `zenith-server` running and ask about your machine in plain words ("why is my Mac slow?", "what used the most memory today?"), or call it directly:
 
 ```text
 /zenith Which processes had the highest CPU this afternoon?
-/zenith snapshot
+/zenith now
 ```
 
-The skill uses `plugin/skills/zenith/scripts/zenith.sh` (bash + curl), which you can also run yourself (`zenith.sh` with no arguments lists its commands). It reaches `http://localhost:8080` by default; set `ZENITH_SERVER` to read another machine. Because the server only accepts local requests by default, the simplest way to reach another machine is an SSH tunnel, which keeps that server local-only: run `ssh -L 8080:localhost:8080 windows11.local` and keep the default address. Alternatively, start that server with `listen_address` set to `0.0.0.0` and use `ZENITH_SERVER=http://windows11.local:8080`.
+The skill answers questions about the present from live data, reads logs live from the OS, and queries the history only when the question is about the past.
+
+The skill uses `plugin/skills/zenith/scripts/zenith.sh` (bash + curl), which you can also run yourself (`zenith.sh` with no arguments lists its commands):
+
+```bash
+plugin/skills/zenith/scripts/zenith.sh now
+plugin/skills/zenith/scripts/zenith.sh logs last=1h level=error stats=process
+plugin/skills/zenith/scripts/zenith.sh history "SELECT process_name, MAX(value) FROM metrics WHERE name = 'process_memory_mb' AND ts >= unixepoch('now', '-24 hours') GROUP BY process_name ORDER BY 2 DESC LIMIT 10"
+```
+
+It reaches `http://localhost:8080` by default; set `ZENITH_SERVER` to read another machine. Because the server only accepts local requests by default, the simplest way to reach another machine is an SSH tunnel, which keeps that server local-only: run `ssh -L 8080:localhost:8080 windows11.local` and keep the default address. Alternatively, start that server with `listen_address` set to `0.0.0.0` and use `ZENITH_SERVER=http://windows11.local:8080`.
 
 #### Installing the skill for all projects (Claude Code and the Claude Desktop Code tab)
 
@@ -201,10 +149,21 @@ Run that from the repository root (or copy the folder instead of linking it). Ch
 
 The skill must run where `zenith-server` runs, because the server only accepts local requests. That's why it works in Claude Code and the Desktop app's Code tab, but not as a skill uploaded to Claude's Chat tab or claude.ai: those run in Anthropic's cloud sandbox, which can't reach `localhost` on your machine.
 
+### 3. Ask the built-in LLM
+
+With an LLM provider configured, post a question to `/query`. The model picks one request: `LIVE:` (current system state or top processes), `LOG:` (a live search of the OS log), or `SQL:` (a read-only query over the history). The server runs it and the model explains the result.
+
+```bash
+curl -s localhost:8080/query -d '{"query": "What was the average CPU usage today?"}'
+curl -s localhost:8080/recommend
+curl -s localhost:8080/feedback -d '{"interaction_id": 42, "feedback": 1}'   # 1 good, -1 bad
+```
+
+`/recommend` combines the live system state, top apps, the last hour's error counts and the last 24 hours of history, and asks the model for 3-5 recommendations. Every answer carries an interaction ID; rate it with `/feedback` so Zenith can track which generated requests worked (stored in `zenith_rl.db`).
+
 #### Windows & SRUM Examples
 Zenith on Windows collects historical data from the System Resource Usage Monitor (SRUM).
 
-- **Network Usage**: "Which application has used the most network bytes historically?"
 - **CPU Cycles**: "Show me CPU cycle time history for Chrome."
 - **Disk I/O**: "What applications have high disk read/write bytes according to SRUM?"
 - **Logs**: "Were there any 'Error' level events in the System log in the last 10 minutes?"
@@ -213,7 +172,7 @@ Zenith on Windows collects historical data from the System Resource Usage Monito
 
 ## HTTP API
 
-`zenith-cli` talks to `zenith-server` over HTTP with JSON bodies (default port 8080):
+Default port 8080, JSON bodies:
 
 | Endpoint | Method | Request | Response |
 |---|---|---|---|
@@ -222,43 +181,47 @@ Zenith on Windows collects historical data from the System Resource Usage Monito
 | `/feedback` | POST | `{"interaction_id": 42, "feedback": 1}` (`1` good, `-1` bad) | `{"status": "ok"}` |
 | `/health` | any | none | `{"status": "ok"}` (no LLM or database call) |
 
-The read-only data API returns stored metrics and logs without calling the LLM. Every endpoint is GET with query parameters, and the responses come from VictoriaMetrics (Prometheus-style JSON) or VictoriaLogs (NDJSON) unchanged:
+Failed queries and recommendations still return HTTP 200, with the message in an `error` field instead of `answer`.
+
+The read-only data API answers without calling the LLM:
 
 | Endpoint | Parameters | Notes |
 |---|---|---|
-| `/data/schema` | none | Collected metrics, labels, log fields and query tips |
-| `/data/metrics/query` | `query`, `time`, `step` | Instant MetricsQL query; `step` defaults to `4200` |
-| `/data/metrics/query_range` | `query`, `start`, `end`, `step` | Defaults to the last hour at a 5m step |
-| `/data/metrics/names` | `start`, `end` | Metric names that have data |
-| `/data/metrics/label_values` | `label`, `match`, `start`, `end` | e.g. `label=process_name` |
-| `/data/logs/query` | `query`, `start`, `end`, `limit` | LogsQL; last 24h unless the query has a `_time:` filter; `limit` defaults to 200 (max 5000) |
-| `/data/logs/field_values` | `field`, `query`, `start`, `end`, `limit` | Distinct values of a log field |
+| `/data/live/system` | `sample` (1s) | CPU %, load, memory, swap, uptime, volumes, network throughput per interface |
+| `/data/live/processes` | `sort` (`cpu`/`memory`), `limit` (15), `name`, `by` (`pid`/`name`), `sample` (1s) | Top processes over a short sample; `by=name` sums an app's processes |
+| `/data/live/logs` | `last` (15m) or `start`/`end`, `level`, `process`, `subsystem`, `category`, `contains`, `predicate` (macOS), `channel` (Windows), `limit` (100, max 5000), `stats`, `timeout` (60s, max 5m) | The OS log, newest first; `stats=process\|subsystem\|category\|level` counts instead of listing. Window at most 7 days |
+| `/data/history/sql` | `q`, `limit` (1000, max 20000) | One read-only `SELECT`/`WITH` over the history (GET, or POST with the SQL as the body); returns `{columns, rows, truncated}` |
+| `/data/history/names` | none | Recorded metric names with sample counts and first/last sample time |
+| `/data/schema` | none | Endpoints, recorded metrics, the SQL view, and tips |
 | `/data/disk/scan` | none | Latest folder scan report (JSON); 404 until the first scan finishes |
 
-`start`, `end` and `time` take unix seconds, RFC3339, `now`, or a duration before now such as `2h` or `-30m`.
+Times take `now`, a duration before now (`2h`, `30m`, `7d`), unix seconds, RFC3339, or local `YYYY-MM-DD HH:MM`.
 
-Failed queries and recommendations still return HTTP 200, with the message in an `error` field instead of `answer`.
+History SQL runs on a read-only SQLite connection, and only single `SELECT`/`WITH` statements are accepted.
 
 > [!WARNING]
-> The server has no authentication. By default it and its databases listen on `127.0.0.1` only. If you set `listen_address` to `0.0.0.0`, anyone who can reach the ports (8080, 8428, 9428) can read your system data and, with a cloud provider, use your API credit, so do that only on a trusted network or behind a firewall.
+> The server has no authentication. By default it listens on `127.0.0.1` only. If you set `listen_address` to `0.0.0.0`, anyone who can reach port 8080 can read your system data, including log messages, and with a cloud provider use your API credit, so do that only on a trusted network or behind a firewall.
 
 ---
 
-## System Metrics & Logs
+## Recorded History
 
-### Available Metrics
+History lives in `zenith_history.db`. The `metrics` view has one row per sample: `name, ts, time, value, labels, process_name, pid, app_name, user_name, source, interface, mountpoint, path, category, root`. `ts` is unix seconds, `time` is local time text, and `labels` is the full JSON label object. The base tables are `series(id, name, labels)` and `samples(series_id, ts, value)`.
+
+### Recorded Metrics
 - `cpu_usage_pct`: Overall system CPU usage.
-- `memory_used_mb` / `memory_free_mb`: System memory stats.
-- `process_cpu_pct`: Per-process CPU usage (labels: `pid`, `process_name`).
-- `process_memory_mb`: Per-process memory usage (labels: `pid`, `process_name`).
-- `srum_network_bytes_sent_total` / `srum_network_bytes_received_total`: (Windows) Network interface stats.
-- `srum_app_cycle_time_total` (plus `srum_app_foreground_cycle_time_total` / `srum_app_background_cycle_time_total`): (Windows) CPU cycles per app (labels: `app_name`, `user_name`).
-- `srum_app_bytes_read_total` / `srum_app_bytes_written_total`: (Windows) Disk I/O per app (labels: `app_name`, `user_name`).
-- `disk_total_bytes` / `disk_used_bytes` / `disk_free_bytes` / `disk_used_pct`: Space on each mounted volume, every collection (labels: `mountpoint`, `device`, `fstype`).
+- `memory_used_mb` / `memory_free_mb` / `swap_used_mb`: System memory (free means available without swapping).
+- `process_cpu_pct`: Per-process CPU, percent of one core averaged since the previous collection (labels: `pid`, `process_name`).
+- `process_memory_mb`: Per-process resident memory (labels: `pid`, `process_name`). Processes are recorded when they use at least 50 MB or 1% CPU.
+- `network_bytes_sent_total` / `network_bytes_received_total`: Bytes per network interface since boot (label: `interface`).
+- `disk_total_bytes` / `disk_used_bytes` / `disk_free_bytes` / `disk_used_pct`: Space on each mounted volume (labels: `mountpoint`, `device`, `fstype`).
 - `folder_size_bytes` / `folder_file_count`: The largest folders from the folder scan (labels: `path`, `root`, `depth`, and `category` for known cleanup targets).
 - `large_file_bytes`: The largest files from the folder scan (label: `path`).
 - `cleanup_candidate_bytes`: Caches, `node_modules`, Xcode DerivedData and simulators, the Trash, Downloads and similar folders worth reviewing (labels: `path`, `category`).
 - `disk_scan_bytes` / `disk_scan_files` / `disk_scan_errors` / `disk_scan_duration_seconds`: Folder scan totals per root.
+- `srum_app_cycle_time_total` (plus `srum_app_foreground_cycle_time_total` / `srum_app_background_cycle_time_total`): (Windows) CPU cycles per app (labels: `app_name`, `user_name`, `source`).
+- `srum_app_bytes_read_total` / `srum_app_bytes_written_total`: (Windows) Disk I/O per app (labels: `app_name`, `user_name`, `source`).
+- `srum_app_duration_ms`: (Windows) Uptime of each live process.
 
 #### Folder scan
 
@@ -271,18 +234,22 @@ The scan never follows symlinks or crosses into other volumes, and sizes are the
 
 On macOS, folders protected by privacy settings (Mail, Messages, Safari and others) can't be read unless the app running `zenith-server` (for example Terminal) has **Full Disk Access** in System Settings → Privacy & Security. macOS may also ask for access to Desktop, Documents and Downloads the first time. Unreadable folders are counted in `disk_scan_errors`.
 
-SRUM samples carry the label `source="srum"`. Each one is the usage during one SRUM period (about an hour), stored at the time Windows recorded it. Use `sum_over_time(...[30d])` for totals, e.g. `topk(10, sum by (app_name) (sum_over_time(srum_app_bytes_written_total{source="srum"}[30d])))`. The live per-process disk counters collected every 5 minutes share the `srum_app_bytes_*` names but have no `source` label. Zenith reads SRUDB.dat on every `collect_interval` and records the newest SRUM row it has ingested in `zenith_srum_state.json`, so each run only adds new rows; delete that file to re-import everything. The state also holds the file's modification time, so runs skip the VSS copy while SRUDB.dat is unchanged (with a full read at least hourly).
+#### SRUM (Windows)
 
-Windows only writes SRUM rows when it flushes, about once an hour, so the most recent hour isn't in SRUM yet. For that period use the live metrics (`process_*`, and the `srum_app_bytes_*` counters without a `source` label). Don't add them to SRUM totals for the same period, since they measure the same usage. Zenith doesn't read pending SRUM data from the registry: current Windows keeps it in memory, and the older registry cache (`SRUM\Extensions\{GUID}\RecordSets`) has no public format. A probe logs any `RecordSets` values it finds (names, types and sizes only, no metrics). See [docs/srum-registry.md](docs/srum-registry.md) for the research.
+SRUM samples carry the label `source = 'srum'`. Each one is the usage during one SRUM period (about an hour), stored at the time Windows recorded it, so `SUM` them for totals, e.g. `SELECT app_name, SUM(value) FROM metrics WHERE name = 'srum_app_bytes_written_total' AND source = 'srum' AND ts >= unixepoch('now', '-30 days') GROUP BY app_name ORDER BY 2 DESC LIMIT 10`. The live per-process disk counters collected every 5 minutes share the `srum_app_bytes_*` names but have no `source` label. Zenith reads SRUDB.dat on every `collect_interval` and records the newest SRUM row it has ingested in `zenith_srum_state.json`, so each run only adds new rows; delete that file to re-import everything. The state also holds the file's modification time, so runs skip the VSS copy while SRUDB.dat is unchanged (with a full read at least hourly).
 
-### Log Schema
-Logs are ingested into VictoriaLogs with the following fields:
-- `_time`: Event time as reported by the OS.
-- `processName`: Source of the log (e.g., ProviderName on Windows).
-- `messageType`: Log level (`Default`/`Info`/`Debug`/`Error`/`Fault` on macOS, `info`/`warning`/`error`/`critical` on Windows).
-- `_msg`: The actual log content.
+Windows only writes SRUM rows when it flushes, about once an hour, so the most recent hour isn't in SRUM yet. For that period use the live data (`/data/live/processes`). Zenith doesn't read pending SRUM data from the registry: current Windows keeps it in memory, and the older registry cache (`SRUM\Extensions\{GUID}\RecordSets`) has no public format. A probe logs any `RecordSets` values it finds (names, types and sizes only, no metrics). See [docs/srum-registry.md](docs/srum-registry.md) for the research.
 
-Entries stored by older versions have a placeholder in `_msg` with the text in `eventMessage`, and the ingestion time in `_time` with the event time in `timestamp`.
+### Logs
+
+Zenith doesn't store logs. `/data/live/logs` reads them from the OS on each request:
+
+- **macOS**: `log show --style ndjson` with a predicate built from the filters (`level=error` becomes `messageType == error OR messageType == fault`, `process=kernel` becomes `process ==[c] "kernel"`, and so on), or your own `predicate`. An hour of errors and faults typically takes a few seconds; unfiltered windows of more than a few minutes can be very large, so filter or use `stats`.
+- **Windows**: the Event Log through `EvtQuery`, System and Application channels by default, with messages rendered from each provider's message table.
+
+How far back logs go depends on the OS's own retention: macOS keeps errors for days but drops lower levels sooner, and each Windows channel is capped by size.
+
+Upgrading from a version that used VictoriaMetrics and VictoriaLogs: their data isn't migrated. You can delete the `vm-data/` and `vlogs-data/` folders and uninstall `victoria-metrics` and `victoria-logs`.
 
 ### Windows Testing (UTM)
 If you have a UTM VM named `Windows11`, you can use the integrated UTM skill to automate testing.

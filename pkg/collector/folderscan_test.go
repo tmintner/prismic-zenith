@@ -7,8 +7,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/shirou/gopsutil/v4/disk"
 )
 
 func writeFile(t *testing.T, path string, size int) {
@@ -148,26 +146,6 @@ func TestSaveScanReportAndSamples(t *testing.T) {
 	for _, n := range []string{"disk_scan_bytes", "disk_scan_files", "disk_scan_errors", "disk_scan_duration_seconds", "folder_size_bytes", "folder_file_count", "large_file_bytes"} {
 		if names[n] == 0 {
 			t.Errorf("no %s sample", n)
-		}
-	}
-}
-
-func TestIncludeVolume(t *testing.T) {
-	cases := []struct {
-		mount, fstype string
-		want          bool
-	}{
-		{"/", "apfs", true},
-		{"/System/Volumes/Data", "apfs", true},
-		{"/System/Volumes/VM", "apfs", false},
-		{"/System/Volumes/Preboot", "apfs", false},
-		{"/dev", "devfs", false},
-		{"/Volumes/External", "exfat", true},
-		{`C:\`, "NTFS", true},
-	}
-	for _, c := range cases {
-		if got := includeVolume(disk.PartitionStat{Mountpoint: c.mount, Fstype: c.fstype}); got != c.want {
-			t.Errorf("includeVolume(%s, %s) = %v, want %v", c.mount, c.fstype, got, c.want)
 		}
 	}
 }

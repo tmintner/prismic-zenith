@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
-# Read-only access to Zenith's raw metrics and logs for the Claude Code skill.
-# No LLM runs on the server: you write MetricsQL/LogsQL and analyze the data.
+# Read-only access to this machine's state for the Claude Code skill.
+# No LLM runs on the server: you pick the data and analyze it.
 #
-# Usage:
-#   zenith.sh health                              is the server up?
-#   zenith.sh schema                              metrics, labels, log fields, tips
-#   zenith.sh metrics '<MetricsQL>' [time]        instant query (latest values)
-#   zenith.sh range '<MetricsQL>' [start] [end] [step]   time series (default 1h, 5m)
-#   zenith.sh names                               metric names that have data
-#   zenith.sh labels <label> [match]              values of a label, e.g. process_name
-#   zenith.sh logs '<LogsQL>' [limit] [start] [end]      log query (default 24h, 200)
-#   zenith.sh fields <field> ['<LogsQL>']         values of a log field, with hit counts
-#   zenith.sh snapshot                            overview of current system health
-#   zenith.sh disk                                volumes + latest folder scan (largest
-#                                                 folders/files, cleanup candidates)
+# Live (read from the OS now):
+#   zenith.sh health                      is the server up?
+#   zenith.sh now                         system + top processes + last hour's errors
+#   zenith.sh system [sample]             CPU, load, memory, swap, volumes, network rates
+#   zenith.sh processes [cpu|memory] [limit] [name] [pid|name]
+#                                         top processes (last arg: name = sum per app)
+#   zenith.sh logs [key=value ...]        the OS log: last=15m | start=.. end=..,
+#                                         level=error|fault|warning|info|debug|default,
+#                                         process=, subsystem=, category=, contains=,
+#                                         predicate= (macOS), channel= (Windows),
+#                                         limit=100, stats=process|subsystem|category|level,
+#                                         timeout=60s
+#   zenith.sh disk                        volumes now + latest folder scan
+# History (recorded every 5 minutes, SQLite):
+#   zenith.sh history '<SELECT ...>' [limit]   read-only SQL over the metrics view
+#   zenith.sh names                       recorded metrics and their time range
+#   zenith.sh schema                      endpoints, metrics, SQL view, tips
 #
-# Times: "now", relative like 2h / -30m / 168h, unix seconds, or RFC3339.
+# Times: now, a duration ago (2h, 30m, 7d), unix seconds, RFC3339 or
+# "YYYY-MM-DD HH:MM" local time.
 # Server address: $ZENITH_SERVER (default http://localhost:8080). The server
 # accepts local requests only unless its listen_address is 0.0.0.0.
 
@@ -24,9 +30,9 @@ set -euo pipefail
 SERVER="${ZENITH_SERVER:-http://localhost:8080}"
 SERVER="${SERVER%/}"
 case "$SERVER" in http://*|https://*) ;; *) SERVER="http://$SERVER" ;; esac
-TIMEOUT="${ZENITH_TIMEOUT:-60}"
+TIMEOUT="${ZENITH_TIMEOUT:-330}"
 
-usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
+usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 
 fail_unreachable() {
   echo "zenith: cannot reach zenith-server at $SERVER" >&2
@@ -46,8 +52,8 @@ get() {
   out=$(curl "${args[@]}" "$SERVER$path" 2>/dev/null) || fail_unreachable
   code=${out##*$'\n'}
   out=${out%$'\n'*}
-  if [ "$code" = 404 ] && [ "${path#/data/}" != "$path" ]; then
-    echo "zenith: $SERVER has no /data API; rebuild and restart zenith-server" >&2
+  if [ "$code" = 404 ] && [ "${path#/data/disk}" = "$path" ]; then
+    echo "zenith: $SERVER has no $path endpoint; the running zenith-server is older than this skill: rebuild and restart it" >&2
     exit 1
   fi
   printf '%s\n' "$out"
@@ -63,19 +69,30 @@ get() {
 
 need() { [ "$1" -ge "$2" ] || usage; }
 
+# logs key=value... → GET /data/live/logs with those parameters.
+logs() {
+  local params=() kv
+  for kv in "$@"; do
+    case "$kv" in
+      *=*) params+=("${kv%%=*}" "${kv#*=}") ;;
+      *) echo "zenith: logs takes key=value arguments, got '$kv'" >&2; exit 64 ;;
+    esac
+  done
+  get /data/live/logs ${params[@]+"${params[@]}"}
+}
+
 cmd=${1-}; [ $# -gt 0 ] && shift
 case "$cmd" in
   health)
     out=$(curl -sS --max-time 5 "$SERVER/health" 2>/dev/null) || fail_unreachable
     printf '%s\n' "$out" ;;
-  schema)   get /data/schema ;;
-  metrics)  need $# 1; get /data/metrics/query query "$1" time "${2-}" ;;
-  range)    need $# 1; get /data/metrics/query_range query "$1" start "${2-}" end "${3-}" step "${4-}" ;;
-  names)    get /data/metrics/names ;;
-  labels)   need $# 1; get /data/metrics/label_values label "$1" match "${2-}" ;;
-  logs)     need $# 1; get /data/logs/query query "$1" limit "${2-}" start "${3-}" end "${4-}" ;;
-  fields)   need $# 1; get /data/logs/field_values field "$1" query "${2-*}" limit 50 ;;
-  snapshot)
+  schema)    get /data/schema ;;
+  system)    get /data/live/system sample "${1-}" ;;
+  processes) get /data/live/processes sort "${1-}" limit "${2-}" name "${3-}" by "${4-}" ;;
+  logs)      logs "$@" ;;
+  history)   need $# 1; get /data/history/sql q "$1" limit "${2-}" ;;
+  names)     get /data/history/names ;;
+  now|snapshot)
     # Each section is independent; a failing one is reported and the rest still run.
     section() {
       local title=$1; shift
@@ -83,25 +100,15 @@ case "$cmd" in
       "$@" || echo "(failed)"
       echo
     }
-    section "CPU % now / 1h avg / 1h max" get /data/metrics/query query \
-      'label_set(last_over_time(cpu_usage_pct[10m]), "stat", "now") or label_set(avg_over_time(cpu_usage_pct[1h]), "stat", "avg_1h") or label_set(max_over_time(cpu_usage_pct[1h]), "stat", "max_1h")'
-    section "Memory MB used / free (latest)" get /data/metrics/query query \
-      'label_set(last_over_time(memory_used_mb[10m]), "stat", "used") or label_set(last_over_time(memory_free_mb[10m]), "stat", "free")'
-    section "Top 10 apps by CPU % (1h avg, summed over PIDs)" get /data/metrics/query query \
-      'topk(10, sum by (process_name) (avg_over_time(process_cpu_pct[1h])))'
-    section "Top 10 apps by memory MB (latest, summed over PIDs)" get /data/metrics/query query \
-      'topk(10, sum by (process_name) (last_over_time(process_memory_mb[10m])))'
-    section "Error/fault log counts by process (1h)" get /data/logs/query query \
-      '_time:1h (messageType:i(error) OR messageType:i(fault)) | stats by (processName) count() hits | sort by (hits desc) | limit 15'
-    section "Latest error/fault log lines (1h)" get /data/logs/query query \
-      '_time:1h (messageType:i(error) OR messageType:i(fault)) | sort by (_time desc) | fields _time, processName, messageType, _msg' \
-      limit 20
+    section "System now" get /data/live/system
+    section "Top apps by CPU now (summed per app)" get /data/live/processes sort cpu limit 10 by name
+    section "Top apps by memory now (summed per app)" get /data/live/processes sort memory limit 10 by name
+    section "Error/fault log counts by process, last hour" logs last=1h level=error stats=process
+    section "Latest error/fault log lines, last 15 minutes" logs last=15m level=error limit=20
     ;;
   disk)
-    echo "== Volumes (latest)"
-    get /data/metrics/query query \
-      'label_set(last_over_time(disk_used_bytes[10m]), "stat", "used") or label_set(last_over_time(disk_free_bytes[10m]), "stat", "free") or label_set(last_over_time(disk_total_bytes[10m]), "stat", "total")' \
-      || echo "(failed)"
+    echo "== Volumes now"
+    get /data/live/system sample 100ms | sed -n 's/.*"volumes":\(\[[^]]*\]\).*/\1/p' || echo "(failed)"
     echo
     echo "== Latest folder scan"
     get /data/disk/scan
