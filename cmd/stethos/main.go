@@ -19,17 +19,17 @@ import (
 	"syscall"
 	"time"
 
-	"zenith/pkg/claude"
-	"zenith/pkg/collector"
-	"zenith/pkg/config"
-	"zenith/pkg/dataapi"
-	"zenith/pkg/db"
-	"zenith/pkg/gemini"
-	"zenith/pkg/llamacpp"
-	"zenith/pkg/llm"
-	"zenith/pkg/localonly"
-	"zenith/pkg/ollama"
-	"zenith/pkg/rl"
+	"stethos/pkg/claude"
+	"stethos/pkg/collector"
+	"stethos/pkg/config"
+	"stethos/pkg/dataapi"
+	"stethos/pkg/db"
+	"stethos/pkg/gemini"
+	"stethos/pkg/llamacpp"
+	"stethos/pkg/llm"
+	"stethos/pkg/localonly"
+	"stethos/pkg/ollama"
+	"stethos/pkg/rl"
 )
 
 type QueryRequest struct {
@@ -104,6 +104,14 @@ func main() {
 		log.Fatalf("Invalid history retention %q: use a duration such as 30d or 720h", *retention)
 	}
 
+	// Keep history recorded under the project's old name (zenith_*.db/json).
+	// A config.json copied from the old example still names the old file.
+	if *historyDB == "zenith_history.db" {
+		*historyDB = "stethos_history.db"
+		log.Printf("history_db %q is the pre-rename name; using %q", "zenith_history.db", *historyDB)
+	}
+	migrateLegacyFiles(".")
+
 	database, err := db.Open(*historyDB)
 	if err != nil {
 		log.Fatalf("failed to open history database %s: %v", *historyDB, err)
@@ -166,7 +174,7 @@ func main() {
 	}
 
 	// Initialize RL Database
-	rlDB, err := rl.InitDB("zenith_rl.db")
+	rlDB, err := rl.InitDB("stethos_rl.db")
 	if err != nil {
 		log.Fatalf("failed to init RL database: %v", err)
 	}
@@ -215,9 +223,9 @@ func main() {
 
 	go func() {
 		if localOnly {
-			log.Printf("Starting Zenith Server on %s (local requests only)...", server.Addr)
+			log.Printf("Starting Stethos on %s (local requests only)...", server.Addr)
 		} else {
-			log.Printf("Starting Zenith Server on %s (WARNING: reachable from the network, no authentication)...", server.Addr)
+			log.Printf("Starting Stethos on %s (WARNING: reachable from the network, no authentication)...", server.Addr)
 		}
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("HTTP server failed: %v", err)
@@ -225,7 +233,7 @@ func main() {
 	}()
 
 	<-sigChan
-	log.Println("Shutting down Zenith Server...")
+	log.Println("Shutting down Stethos...")
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shutdownCancel()
@@ -234,7 +242,7 @@ func main() {
 		log.Printf("HTTP server shutdown error: %v", err)
 	}
 
-	log.Println("Zenith Server stopped.")
+	log.Println("Stethos stopped.")
 }
 
 func startProcess(bin string, args ...string) *exec.Cmd {
@@ -296,7 +304,7 @@ func startScheduler(database *db.Store, intervalStr string) {
 	}
 
 	// One ticker for everything, SRUM included. SRUM reads SRUDB.dat
-	// incrementally (zenith_srum_state.json) and skips the copy when the file
+	// incrementally (stethos_srum_state.json) and skips the copy when the file
 	// hasn't changed, so running it every interval picks up a flush within one
 	// interval instead of up to an hour later.
 	ticker := time.NewTicker(interval)

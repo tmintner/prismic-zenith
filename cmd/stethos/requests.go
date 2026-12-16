@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"zenith/pkg/config"
-	"zenith/pkg/db"
-	"zenith/pkg/live"
-	"zenith/pkg/llm"
+	"stethos/pkg/config"
+	"stethos/pkg/db"
+	"stethos/pkg/live"
+	"stethos/pkg/llm"
 )
 
 // maxLLMRows bounds how many history rows are put into an LLM prompt.

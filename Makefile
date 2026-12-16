@@ -1,5 +1,5 @@
 # Build Configuration
-SERVER_BINARY_NAME=zenith-server
+SERVER_BINARY_NAME=stethos
 OUT_DIR=bin
 
 # The server is pure Go (the SQLite driver is modernc.org/sqlite and
@@ -19,17 +19,17 @@ build-windows: build-server-windows
 
 # Server Builds
 build-server-mac:
-	@echo "Building Zenith Server for macOS..."
+	@echo "Building Stethos for macOS..."
 	@mkdir -p $(OUT_DIR)
-	$(NOCGO) go build -o $(OUT_DIR)/$(SERVER_BINARY_NAME) ./cmd/zenith-server
+	$(NOCGO) go build -o $(OUT_DIR)/$(SERVER_BINARY_NAME) ./cmd/stethos
 
 build-server-windows:
-	@echo "Building Zenith Server for Windows..."
+	@echo "Building Stethos for Windows..."
 	@mkdir -p $(OUT_DIR)
-	$(NOCGO) GOOS=windows GOARCH=amd64 go build -o $(OUT_DIR)/$(SERVER_BINARY_NAME).exe ./cmd/zenith-server
+	$(NOCGO) GOOS=windows GOARCH=amd64 go build -o $(OUT_DIR)/$(SERVER_BINARY_NAME).exe ./cmd/stethos
 
 # Clean binaries
 clean:
 	@echo "Cleaning up..."
 	@rm -rf $(OUT_DIR)
-	@rm -f zenith-server zenith-server.exe
+	@rm -f stethos stethos.exe

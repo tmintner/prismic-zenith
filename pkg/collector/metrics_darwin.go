@@ -2,7 +2,7 @@
 
 package collector
 
-import "zenith/pkg/db"
+import "stethos/pkg/db"
 
 // platformCollectors are the macOS-only interval collectors (none).
 var platformCollectors []struct {

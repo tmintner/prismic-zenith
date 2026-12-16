@@ -7,7 +7,7 @@ package collector
 // HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SRUM\Extensions\{GUID}\RecordSets
 // before flushing them to SRUDB.dat. Current Windows 10/11 reportedly keeps
 // pending records in memory instead, and no public source documents the
-// layout of the cached values, so Zenith does not decode them. The probe in
+// layout of the cached values, so Stethos does not decode them. The probe in
 // srum_probe_windows.go only logs what it finds there (value names, types
 // and sizes) so the format can be studied on a real machine.
 

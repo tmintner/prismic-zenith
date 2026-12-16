@@ -6,9 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"stethos/pkg/llm"
 	"strings"
 	"time"
-	"zenith/pkg/llm"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
@@ -17,7 +17,7 @@ import (
 // DefaultModel is the Claude model used when none is configured.
 const DefaultModel = "claude-sonnet-5-5"
 
-const systemPrompt = "You are Zenith, an AI agent focused on system analysis and performance. Be extremely concise, focus on the data, and avoid conversational filler."
+const systemPrompt = "You are Stethos, an AI agent focused on system analysis and performance. Be extremely concise, focus on the data, and avoid conversational filler."
 
 // Config holds the settings for the Claude provider.
 type Config struct {

@@ -1,4 +1,4 @@
-module zenith
+module stethos
 
 go 1.25
 

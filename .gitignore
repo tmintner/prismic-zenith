@@ -1,7 +1,7 @@
 # Ignore build output
 bin/
-/zenith-server
-/zenith-server.exe
+/stethos
+/stethos.exe
 *.exe
 build_output*.txt
 test_log.go
@@ -15,14 +15,14 @@ test_log.go
 cache/
 
 # Data and Databases
-zenith.db
-zenith_rl.db
-zenith_history.db
-zenith_history.db-shm
-zenith_history.db-wal
-zenith_srum_state.json
-zenith_disk_scan.json
-zenith_disk_scan.json.tmp
+stethos.db
+stethos_rl.db
+stethos_history.db
+stethos_history.db-shm
+stethos_history.db-wal
+stethos_srum_state.json
+stethos_disk_scan.json
+stethos_disk_scan.json.tmp
 vm-data/
 vlogs-data/
 
@@ -37,3 +37,6 @@ mcp.json
 *.csv
 .DS_Store
 CLAUD.md
+
+# Data files from before the rename (stethos renames them on start)
+zenith_*

@@ -1,4 +1,4 @@
-// Package db stores the metric history Zenith records (the data the OS does
+// Package db stores the metric history Stethos records (the data the OS does
 // not keep itself) in a local SQLite file, and runs read-only SQL over it.
 //
 // Schema:

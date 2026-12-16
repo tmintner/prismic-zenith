@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"zenith/pkg/db"
+	"stethos/pkg/db"
 
 	"github.com/Velocidex/ordereddict"
 )
@@ -199,7 +199,7 @@ type srumState struct {
 	LastFileModTime time.Time `json:"last_file_mod_time,omitempty"`
 }
 
-const srumStateFile = "zenith_srum_state.json"
+const srumStateFile = "stethos_srum_state.json"
 
 func loadSrumState(path string) srumState {
 	var st srumState

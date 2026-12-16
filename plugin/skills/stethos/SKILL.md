@@ -1,13 +1,13 @@
 ---
-name: zenith
-description: Investigate this machine's performance and health, live from the OS and from the history Zenith records — CPU, memory, per-process usage, network, disk space and the largest folders and files, system logs and errors, and (on Windows) SRUM per-app history. Use when the user asks things like "why is my machine slow", "what's using my CPU/memory right now", "what used the most CPU today", "my disk is full, what can I clean up", "what's taking up space", "any errors in the logs in the last hour", or wants health recommendations.
+name: stethos
+description: Investigate this machine's performance and health, live from the OS and from the history Stethos records — CPU, memory, per-process usage, network, disk space and the largest folders and files, system logs and errors, and (on Windows) SRUM per-app history. Use when the user asks things like "why is my machine slow", "what's using my CPU/memory right now", "what used the most CPU today", "my disk is full, what can I clean up", "what's taking up space", "any errors in the logs in the last hour", or wants health recommendations.
 argument-hint: "<question about this machine> | now"
-allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/zenith.sh:*), Bash(bash ${CLAUDE_SKILL_DIR}/scripts/zenith.sh:*)
+allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/stethos.sh:*), Bash(bash ${CLAUDE_SKILL_DIR}/scripts/stethos.sh:*)
 ---
 
-# Zenith system telemetry
+# Stethos system telemetry
 
-`zenith-server` runs on this machine. It answers **live** requests by reading
+`stethos` runs on this machine. It answers **live** requests by reading
 the OS at request time (processes, CPU, memory, volumes, network, and the OS's
 own log), and it records a small **history** every 5 minutes in SQLite for
 what the OS throws away (CPU, memory, per-process usage, network counters,
@@ -17,7 +17,7 @@ and explain; the server makes no LLM call for these requests.
 Run the helper by its full path (it works from any folder):
 
 ```bash
-${CLAUDE_SKILL_DIR}/scripts/zenith.sh <command> [args]
+${CLAUDE_SKILL_DIR}/scripts/stethos.sh <command> [args]
 ```
 
 | Command | Returns |
@@ -39,7 +39,7 @@ The server only accepts requests from its own machine by default
 (`listen_address` is `127.0.0.1`). To read another machine, the user can open
 an SSH tunnel (`ssh -L 8080:localhost:8080 windows11.local`) and you keep the default
 address. Or, if that server was started with `listen_address` set to `0.0.0.0`,
-set `ZENITH_SERVER` (e.g. `http://windows11.local:8080`). A 403 response means
+set `STETHOS_SERVER` (e.g. `http://windows11.local:8080`). A 403 response means
 the request didn't look local: use `localhost` or `127.0.0.1` in the address.
 
 ## Live first, history only for the past
@@ -52,7 +52,7 @@ the request didn't look local: use `localhost` or `127.0.0.1` in the address.
 - **Questions about the past** ("today", "last 24 hours", "this morning",
   "since Monday", "when did it spike", trends, averages, peaks): use
   `history`. Check `names` first to see how far back the data goes; history
-  only covers the time `zenith-server` has been running (30 days at most by
+  only covers the time `stethos` has been running (30 days at most by
   default). Say so when the period asked about starts before the first sample.
 - A question that mixes both ("is Chrome always this heavy?") gets both: live
   for now, history for the comparison.
@@ -60,13 +60,13 @@ the request didn't look local: use `localhost` or `127.0.0.1` in the address.
 ## Workflow
 
 1. Run `health`. Exit code 2 means the server is not running or not
-   installed: tell the user. Zenith needs `zenith-server` running on this
+   installed: tell the user. Stethos needs its server, `stethos`, running on this
    same machine. It is built from https://github.com/tmintner/prismic-zenith
-   (`make build-mac` or `make build-windows`, then `./bin/zenith-server`;
+   (`make build-mac` or `make build-windows`, then `./bin/stethos`;
    the README there has the full setup). If you are running in a cloud
    environment rather than on the user's own computer (for example a
-   claude.ai chat), `localhost` is not their machine: say that Zenith only
-   works in Claude Code on the computer that runs `zenith-server`, and stop.
+   claude.ai chat), `localhost` is not their machine: say that Stethos only
+   works in Claude Code on the computer that runs `stethos`, and stop.
    Don't start it yourself unless asked; it runs indefinitely, so if asked,
    run it in the background. The skill needs no LLM provider, and the server
    starts without one by default; if the user's `config.json` sets another
@@ -191,7 +191,7 @@ are bytes: convert to GB (1e9) when you report them.
 ## Examples
 
 ```bash
-Z=${CLAUDE_SKILL_DIR}/scripts/zenith.sh
+Z=${CLAUDE_SKILL_DIR}/scripts/stethos.sh
 $Z now
 $Z processes memory 20 "" name
 $Z processes cpu 10 chrome
