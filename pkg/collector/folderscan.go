@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"zenith/pkg/db"
+	"stethos/pkg/db"
 )
 
 // DiskScanFile holds the latest folder scan report, served by /data/disk/scan.
-const DiskScanFile = "zenith_disk_scan.json"
+const DiskScanFile = "stethos_disk_scan.json"
 
 // minCleanupBytes hides cleanup candidates too small to be worth mentioning.
 const minCleanupBytes = 50 << 20 // 50 MiB
@@ -268,7 +268,7 @@ func ScanFolders(opts ScanOptions) ScanReport {
 	report.Notes = []string{
 		"Sizes are allocated bytes on disk (sparse and cloud-only files count only what is stored locally).",
 		"Folders are listed down to depth " + strconv.Itoa(opts.MaxDepth) + " below each root; cleanup candidates are found at any depth.",
-		"Errors count folders that could not be read, usually because of macOS privacy permissions (grant Full Disk Access to the app running zenith-server for a complete scan).",
+		"Errors count folders that could not be read, usually because of macOS privacy permissions (grant Full Disk Access to the app running stethos for a complete scan).",
 	}
 	if report.TimedOut {
 		report.Notes = append(report.Notes, "The scan hit its time limit, so totals are incomplete.")

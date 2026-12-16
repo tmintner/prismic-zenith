@@ -1,6 +1,6 @@
 ---
 name: UTM VM Management (SSH)
-description: Instructions and scripts for managing the "Windows11" UTM VM via SSH to test Windows-specific Zenith functionality.
+description: Instructions and scripts for managing the "Windows11" UTM VM via SSH to test Windows-specific Stethos functionality.
 ---
 
 # UTM VM Management Skill (SSH)
@@ -25,17 +25,17 @@ This skill allows Antigravity to automate testing on a Windows 11 virtual machin
 
 ### 3. File Transfer
 - **Push File**: `scp [host_path] user@windows11.local:[guest_path]`
-- **Example**: `scp bin/zenith-server.exe user@windows11.local:C:/Users/Public/`
+- **Example**: `scp bin/stethos.exe user@windows11.local:C:/Users/Public/`
 
 ## Common Workflows
 
 ### Waiting for SSH Readiness
 If the VM was just started, use the `scripts/wait_for_vm.sh` script to poll port 22 until the SSH service is responsive.
 
-### Running Zenith Tests
+### Running Stethos Tests
 1. Build the Windows binary: `make build-windows`
 2. Push it to the VM:
    ```bash
-   scp bin/zenith-server.exe user@windows11.local:C:/Users/Public/
+   scp bin/stethos.exe user@windows11.local:C:/Users/Public/
    ```
-3. Run the server via `ssh`, then open a tunnel (`ssh -L 8080:localhost:8080 user@windows11.local`) and test it with `plugin/skills/zenith/scripts/zenith.sh` (for example `now` and `logs last=1h level=error`).
+3. Run the server via `ssh`, then open a tunnel (`ssh -L 8080:localhost:8080 user@windows11.local`) and test it with `plugin/skills/stethos/scripts/stethos.sh` (for example `now` and `logs last=1h level=error`).

@@ -3,7 +3,7 @@ package gemini
 import (
 	"context"
 	"fmt"
-	"zenith/pkg/llm"
+	"stethos/pkg/llm"
 
 	"github.com/google/generative-ai-go/genai"
 	"google.golang.org/api/option"
@@ -86,7 +86,7 @@ func (c *Client) ExplainResults(userQuery, sql, results string) (string, error) 
 }
 
 func (c *Client) GenerateRecommendations(systemData string) (string, error) {
-	prompt := fmt.Sprintf("You are Zenith, an AI expert in system performance.\n"+
+	prompt := fmt.Sprintf("You are Stethos, an AI expert in system performance.\n"+
 		"Based on the following recent system data, provide 3-5 concrete recommendations for performance improvement.\n"+
 		"Be extremely concise, focus on actionable advice, and avoid conversational filler.\n\n"+
 		"System Data:\n%s\n\nRecommendations:", systemData)

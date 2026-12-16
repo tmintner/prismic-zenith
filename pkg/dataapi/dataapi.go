@@ -9,7 +9,7 @@
 //	/data/live/logs        the OS's own log: macOS `log show`, Windows Event Log      (last|start,end, level, process,
 //	                       subsystem, category, contains, predicate, channel, limit, stats, timeout)
 //
-// History (what Zenith recorded every collect_interval, in SQLite):
+// History (what Stethos recorded every collect_interval, in SQLite):
 //
 //	/data/history/sql      one read-only SELECT over the metrics view               (q, limit)
 //	/data/history/names    recorded metrics with sample counts and time range
@@ -32,9 +32,9 @@ import (
 	"strings"
 	"time"
 
-	"zenith/pkg/config"
-	"zenith/pkg/db"
-	"zenith/pkg/live"
+	"stethos/pkg/config"
+	"stethos/pkg/db"
+	"stethos/pkg/live"
 )
 
 const (
@@ -347,7 +347,7 @@ func RegisterDiskScan(mux *http.ServeMux, reportPath string) {
 		}
 		data, err := os.ReadFile(reportPath)
 		if errors.Is(err, os.ErrNotExist) {
-			writeError(w, http.StatusNotFound, "no folder scan yet: the first scan runs when zenith-server starts and can take several minutes (disk_scan_interval may be off)")
+			writeError(w, http.StatusNotFound, "no folder scan yet: the first scan runs when stethos starts and can take several minutes (disk_scan_interval may be off)")
 			return
 		}
 		if err != nil {

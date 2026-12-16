@@ -2,7 +2,7 @@ package llm
 
 // Provider defines the interface for an LLM provider (e.g. Gemini, Ollama).
 type Provider interface {
-	// GenerateSQL translates a natural language query into a SQL query for the zenith.db.
+	// GenerateSQL translates a natural language query into a SQL query for the stethos.db.
 	GenerateSQL(userQuery string) (string, error)
 
 	// ExplainResults explains the results of a SQL query in natural language.

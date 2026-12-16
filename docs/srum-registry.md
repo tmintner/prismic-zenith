@@ -1,9 +1,9 @@
-# SRUM data in the registry: why Zenith has a probe, not a decoder
+# SRUM data in the registry: why Stethos has a probe, not a decoder
 
 Windows writes SRUM (System Resource Usage Monitor) usage to
 `C:\Windows\System32\sru\SRUDB.dat` about once an hour. We looked into reading
-the not-yet-flushed data from the registry so Zenith could show the last hour
-too. This note records what we found and why Zenith only *probes* the registry.
+the not-yet-flushed data from the registry so Stethos could show the last hour
+too. This note records what we found and why Stethos only *probes* the registry.
 
 ## What the sources say
 
@@ -19,7 +19,7 @@ too. This note records what we found and why Zenith only *probes* the registry.
 No Windows 11 test was found in any source, so "Windows 11 keeps pending data in
 memory" is inferred from the Chainsaw statement, not observed.
 
-## What Zenith does
+## What Stethos does
 
 - **No registry decoder.** There is no public format to decode, and on current
   Windows there is very likely nothing to decode. Writing `source="srum_registry"`
@@ -30,9 +30,9 @@ memory" is inferred from the Chainsaw statement, not observed.
   only when the result changes. On a machine where RecordSets exist, that log is
   the starting point for working out the format.
 - **SRUDB.dat is read every `collect_interval`** instead of hourly. The read is
-  incremental (`zenith_srum_state.json`) and skips the VSS copy when the live
+  incremental (`stethos_srum_state.json`) and skips the VSS copy when the live
   file's modification time hasn't changed, with a full read at least hourly.
-  New rows still only appear when Windows flushes, but Zenith picks a flush up
+  New rows still only appear when Windows flushes, but Stethos picks a flush up
   within one interval instead of up to an hour later.
 
 ## Sources

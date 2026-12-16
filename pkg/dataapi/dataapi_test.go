@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"zenith/pkg/db"
-	"zenith/pkg/live"
+	"stethos/pkg/db"
+	"stethos/pkg/live"
 )
 
 var fixedNow = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)

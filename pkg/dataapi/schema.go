@@ -1,6 +1,6 @@
 package dataapi
 
-// MetricInfo describes one metric Zenith records in the history database.
+// MetricInfo describes one metric Stethos records in the history database.
 type MetricInfo struct {
 	Name        string   `json:"name"`
 	Labels      []string `json:"labels,omitempty"`
@@ -69,7 +69,7 @@ var Schema = SchemaInfo{
 		{Name: "srum_app_duration_ms", Labels: []string{"app_name", "user_name"}, Unit: "milliseconds", Platforms: []string{"windows"}, Cadence: "collect_interval (5m)", Description: "Uptime of each live process."},
 	},
 	Notes: []string{
-		"History only covers the time zenith-server has been running, and samples older than history_retention (default 30 days) are deleted. Say so when the requested period starts before the first sample (see /data/history/names).",
+		"History only covers the time stethos has been running, and samples older than history_retention (default 30 days) are deleted. Say so when the requested period starts before the first sample (see /data/history/names).",
 		"Always filter on name and ts first: WHERE name = 'process_cpu_pct' AND ts >= unixepoch('now', '-24 hours').",
 		"process_* metrics have one series per pid, so an app with several processes (Chrome helpers) or one that restarted appears several times: aggregate with GROUP BY process_name. For per-app CPU at each collection, SUM(value) GROUP BY process_name, ts, then average or max those sums.",
 		"Samples are every collect_interval (default 5m); a process that ran briefly between collections can be missed.",

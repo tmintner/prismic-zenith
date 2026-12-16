@@ -12,7 +12,7 @@ import (
 
 type Config struct {
 	ServerHost string `json:"server_host"`
-	// ListenAddress is the interface zenith-server listens on. The default
+	// ListenAddress is the interface stethos listens on. The default
 	// 127.0.0.1 only accepts requests from this machine; "0.0.0.0" listens on
 	// all interfaces.
 	ListenAddress   string `json:"listen_address"`
@@ -71,7 +71,7 @@ func LoadConfig(path string) (*Config, error) {
 		LlamaCppModel:   "./models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
 		CollectInterval: "5m",
 
-		HistoryDB:        "zenith_history.db",
+		HistoryDB:        "stethos_history.db",
 		HistoryRetention: "30d",
 
 		DiskScanInterval:  "6h",

@@ -3,40 +3,40 @@
 # No LLM runs on the server: you pick the data and analyze it.
 #
 # Live (read from the OS now):
-#   zenith.sh health                      is the server up?
-#   zenith.sh now                         system + top processes + last hour's errors
-#   zenith.sh system [sample]             CPU, load, memory, swap, volumes, network rates
-#   zenith.sh processes [cpu|memory] [limit] [name] [pid|name]
+#   stethos.sh health                      is the server up?
+#   stethos.sh now                         system + top processes + last hour's errors
+#   stethos.sh system [sample]             CPU, load, memory, swap, volumes, network rates
+#   stethos.sh processes [cpu|memory] [limit] [name] [pid|name]
 #                                         top processes (last arg: name = sum per app)
-#   zenith.sh logs [key=value ...]        the OS log: last=15m | start=.. end=..,
+#   stethos.sh logs [key=value ...]        the OS log: last=15m | start=.. end=..,
 #                                         level=error|fault|warning|info|debug|default,
 #                                         process=, subsystem=, category=, contains=,
 #                                         predicate= (macOS), channel= (Windows),
 #                                         limit=100, stats=process|subsystem|category|level,
 #                                         timeout=60s
-#   zenith.sh disk                        volumes now + latest folder scan
+#   stethos.sh disk                        volumes now + latest folder scan
 # History (recorded every 5 minutes, SQLite):
-#   zenith.sh history '<SELECT ...>' [limit]   read-only SQL over the metrics view
-#   zenith.sh names                       recorded metrics and their time range
-#   zenith.sh schema                      endpoints, metrics, SQL view, tips
+#   stethos.sh history '<SELECT ...>' [limit]   read-only SQL over the metrics view
+#   stethos.sh names                       recorded metrics and their time range
+#   stethos.sh schema                      endpoints, metrics, SQL view, tips
 #
 # Times: now, a duration ago (2h, 30m, 7d), unix seconds, RFC3339 or
 # "YYYY-MM-DD HH:MM" local time.
-# Server address: $ZENITH_SERVER (default http://localhost:8080). The server
+# Server address: $STETHOS_SERVER (default http://localhost:8080). The server
 # accepts local requests only unless its listen_address is 0.0.0.0.
 
 set -euo pipefail
 
-SERVER="${ZENITH_SERVER:-http://localhost:8080}"
+SERVER="${STETHOS_SERVER:-${ZENITH_SERVER:-http://localhost:8080}}"
 SERVER="${SERVER%/}"
 case "$SERVER" in http://*|https://*) ;; *) SERVER="http://$SERVER" ;; esac
-TIMEOUT="${ZENITH_TIMEOUT:-330}"
+TIMEOUT="${STETHOS_TIMEOUT:-${ZENITH_TIMEOUT:-330}}"
 
 usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 
 fail_unreachable() {
-  echo "zenith: cannot reach zenith-server at $SERVER" >&2
-  echo "zenith: start zenith-server on this machine (setup: https://github.com/tmintner/prismic-zenith), or set ZENITH_SERVER" >&2
+  echo "stethos: cannot reach the stethos server at $SERVER" >&2
+  echo "stethos: start the stethos server on this machine (setup: https://github.com/tmintner/prismic-zenith), or set STETHOS_SERVER" >&2
   exit 2
 }
 
@@ -53,16 +53,16 @@ get() {
   code=${out##*$'\n'}
   out=${out%$'\n'*}
   if [ "$code" = 404 ] && [ "${path#/data/disk}" = "$path" ]; then
-    echo "zenith: $SERVER has no $path endpoint; the running zenith-server is older than this skill: rebuild and restart it" >&2
+    echo "stethos: $SERVER has no $path endpoint; the running stethos server is older than this skill: rebuild and restart it" >&2
     exit 1
   fi
   printf '%s\n' "$out"
   if [ "$code" = 403 ]; then
-    echo "zenith: HTTP 403, the server only accepts local requests; use localhost/127.0.0.1 or an SSH tunnel" >&2
+    echo "stethos: HTTP 403, the server only accepts local requests; use localhost/127.0.0.1 or an SSH tunnel" >&2
     exit 1
   fi
   if [ "$code" -ge 400 ]; then
-    echo "zenith: HTTP $code from $path" >&2
+    echo "stethos: HTTP $code from $path" >&2
     exit 1
   fi
 }
@@ -75,7 +75,7 @@ logs() {
   for kv in "$@"; do
     case "$kv" in
       *=*) params+=("${kv%%=*}" "${kv#*=}") ;;
-      *) echo "zenith: logs takes key=value arguments, got '$kv'" >&2; exit 64 ;;
+      *) echo "stethos: logs takes key=value arguments, got '$kv'" >&2; exit 64 ;;
     esac
   done
   get /data/live/logs ${params[@]+"${params[@]}"}

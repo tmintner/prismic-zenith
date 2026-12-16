@@ -36,7 +36,7 @@ func IsLoopbackListen(host string) bool {
 func Guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !isLoopbackAddr(r.RemoteAddr) || !IsLoopbackHost(hostOnly(r.Host)) {
-			http.Error(w, "zenith-server only accepts requests from this machine (listen_address is a loopback address)", http.StatusForbidden)
+			http.Error(w, "stethos only accepts requests from this machine (listen_address is a loopback address)", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)

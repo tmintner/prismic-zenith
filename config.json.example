@@ -11,7 +11,7 @@
     "llamacpp_bin": "llama-server",
     "llamacpp_model": "./models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
     "collect_interval": "5m",
-    "history_db": "zenith_history.db",
+    "history_db": "stethos_history.db",
     "history_retention": "30d",
     "disk_scan_interval": "6h",
     "disk_scan_paths": [],

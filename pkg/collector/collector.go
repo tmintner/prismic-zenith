@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"time"
 
-	"zenith/pkg/db"
-	"zenith/pkg/live"
+	"stethos/pkg/db"
+	"stethos/pkg/live"
 
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/mem"

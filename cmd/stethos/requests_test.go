@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"zenith/pkg/db"
-	"zenith/pkg/live"
+	"stethos/pkg/db"
+	"stethos/pkg/live"
 )
 
 func TestExecuteRequest(t *testing.T) {

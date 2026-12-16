@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"zenith/pkg/db"
+	"stethos/pkg/db"
 
 	"github.com/Velocidex/ordereddict"
 	"github.com/shirou/gopsutil/v4/process"
@@ -115,7 +115,7 @@ func CollectSrumHistoricalMetrics(database *db.Store) (err error) {
 
 	// 1. Copy SRUDB.dat to a temporary location because it's locked by the system
 	tempDir := os.TempDir()
-	destPath := filepath.Join(tempDir, "SRUDB_zenith_copy.dat")
+	destPath := filepath.Join(tempDir, "SRUDB_stethos_copy.dat")
 
 	// Ensure cleanup
 	defer os.Remove(destPath)

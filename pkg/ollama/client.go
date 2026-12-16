@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"stethos/pkg/llm"
 	"time"
-	"zenith/pkg/llm"
 )
 
 type Client struct {
@@ -85,7 +85,7 @@ func (c *Client) GenerateSQL(userQuery string) (string, error) {
 }
 
 func (c *Client) ExplainResults(userQuery, sql, results string) (string, error) {
-	prompt := fmt.Sprintf("System: You are Zenith, an AI expert in system performance. "+
+	prompt := fmt.Sprintf("System: You are Stethos, an AI expert in system performance. "+
 		"Analyze the results below to answer the user's question. "+
 		"Rules:\n"+
 		"1. If the results are 'NO_DATA_FOUND' or empty, say 'No data found for this query'.\n"+
@@ -102,7 +102,7 @@ func (c *Client) ExplainResults(userQuery, sql, results string) (string, error) 
 }
 
 func (c *Client) GenerateRecommendations(systemData string) (string, error) {
-	prompt := fmt.Sprintf("System: You are Zenith, an AI expert in system performance. "+
+	prompt := fmt.Sprintf("System: You are Stethos, an AI expert in system performance. "+
 		"Based on the following recent system data, provide 3-5 concrete recommendations for performance improvement. "+
 		"Be extremely concise, focus on actionable advice, and avoid conversational filler.\n\n"+
 		"System Data:\n%s\n\nRecommendations:", systemData)
