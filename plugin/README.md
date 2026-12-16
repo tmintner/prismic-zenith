@@ -12,7 +12,7 @@ The plugin contains one skill, `stethos`. Ask in plain words ("why is my Mac slo
 ## Requirements
 
 - **Claude Code** (terminal, IDE extension, or the Code tab of Claude Desktop) running on the same computer as `stethos`. The skill calls `http://localhost:8080`, so it does not work in claude.ai chat or other cloud sessions, which cannot reach your computer.
-- **The `stethos` server** installed and running. It is a separate program, not part of this plugin. Build and setup steps are in the [main repository README](https://github.com/tmintner/prismic-zenith#installation--setup). The server needs no LLM provider or API key for this plugin.
+- **The `stethos` server** installed and running. It is a separate program, not part of this plugin. Build and setup steps are in the [main repository README](https://github.com/tmintner/stethos#installation--setup). The server needs no LLM provider or API key for this plugin.
 - **bash** and **curl**. These come with macOS; on Windows, Claude Code uses Git Bash.
 
 ## What the plugin runs and sends
@@ -25,7 +25,7 @@ The skill runs one script, `skills/stethos/scripts/stethos.sh`, which makes read
 
 ## Privacy
 
-The stethos server records process names, resource usage and folder and file paths in a local SQLite database on your computer, and reads system log messages from the OS when asked (it doesn't store them). This plugin only reads that data through the local server. What Claude reads becomes part of your Claude conversation, the same as anything else you share with Claude. The plugin itself collects no data, uses no third-party services, and keeps nothing between sessions. Questions: open an issue at https://github.com/tmintner/prismic-zenith/issues.
+The stethos server records process names, resource usage and folder and file paths in a local SQLite database on your computer, and reads system log messages from the OS when asked (it doesn't store them). This plugin only reads that data through the local server. What Claude reads becomes part of your Claude conversation, the same as anything else you share with Claude. The plugin itself collects no data, uses no third-party services, and keeps nothing between sessions. Questions: open an issue at https://github.com/tmintner/stethos/issues.
 
 ## License
 
